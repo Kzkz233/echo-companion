@@ -68,6 +68,7 @@ export const adapterSchema = z.object({
   label: z.string(),
   family: z.enum(['api', 'harness', 'local-runtime']),
   workerOnly: z.boolean().default(false),
+  interactiveOnly: z.boolean().optional(),
   sessionBackend: z.boolean().default(false),
   connectionSchema: z.record(z.string(), z.unknown()),
   modelSchema: z.record(z.string(), z.unknown()),
@@ -106,6 +107,10 @@ export const taskSchema = z.object({
   label: z.string(),
   operation: z.enum(['generate', 'embed', 'rerank', 'transcribe']),
   scope: z.enum(['character', 'shared']),
+  settingsOwner: id.optional(),
+  visibleWhen: z.object({ key: id, value: z.string(), negate: z.boolean().optional() }).optional(),
+  inlineSetup: z.boolean().optional(),
+  execution: z.enum(['inference','session']).optional(),
   inputs: z.array(modality).min(1),
   description: z.string().default(''),
 });

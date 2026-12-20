@@ -1,6 +1,6 @@
 # Tasks and activity
 
-Echo Agent keeps execution, task lifetime, and context retention separate.
+Echo Companion keeps execution, task lifetime, and context retention separate.
 
 ```mermaid
 flowchart LR

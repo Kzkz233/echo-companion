@@ -197,6 +197,7 @@ export function DelegationView({
   const [tasks, setTasks] = useState<any[]>([]),
     [current, setCurrent] = useState(''),
     [goal, setGoal] = useState(''),
+    [previousTask, setPreviousTask] = useState(''),
     [acceptance, setAcceptance] = useState(''),
     [configuration, setConfiguration] = useState<any>(),
     [profileId, setProfileId] = useState(''),
@@ -295,6 +296,14 @@ export function DelegationView({
                 onChange={(e) => setAcceptance(e.target.value)}
               />
             </label>
+            {tasks.length>0 && <label className="field">
+              <span>{t('前置任务')}</span>
+              <select value={previousTask} onChange={e=>setPreviousTask(e.target.value)}>
+                <option value="">{t('立即开始')}</option>
+                {tasks.filter(t=>t.conversationId===main && !['failed','cancelled','unknown'].includes(t.state))
+                  .map(row=><option key={row.id} value={row.id}>{row.goal.slice(0,48)}</option>)}
+              </select>
+            </label>}
             <PathInput label="工作目录" value={workspace} onChange={setWorkspace} directory />
             <ModelChoice
               label="执行器"
@@ -483,6 +492,7 @@ export function DelegationView({
                     requestId: crypto.randomUUID(),
                     goal,
                     acceptance,
+                    ...(previousTask && {dependsOn:[previousTask]}),
                     execution: {
                       ...contextOptions,
                       profileId: profileId || undefined,
@@ -503,7 +513,7 @@ export function DelegationView({
                   });
                   setCurrent(task.id);
                   setGoal('');
-                  setAcceptance('');
+                  setAcceptance(''); setPreviousTask('');
                   await load();
                 }, t('任务已受理'))
               }
@@ -512,13 +522,17 @@ export function DelegationView({
             </Button>
           </details>
           <div className="task-tabs">
-            {tasks.map((task) => (
+            {[...tasks].sort((a,b)=>{
+              const order=(row:any)=>['unknown','waiting','failed'].includes(row.state)?0:
+                row.state==='completed' && row.acceptanceStatus==='pending'?1:['queued','running'].includes(row.state)?2:3;
+              return order(a)-order(b);
+            }).map((task) => (
               <button
                 key={task.id}
                 className={task.id === current ? 'active' : ''}
                 onClick={() => setCurrent(task.id)}
               >
-                {task.goal.slice(0, 36)} · {t(states[task.state])}
+                {task.goal.slice(0, 36)} · {t(task.waitingForInputs?'等待前置任务':states[task.state])}
               </button>
             ))}
           </div>
@@ -531,6 +545,9 @@ export function DelegationView({
             <span className="state-pill">{t(states[task.state])}</span>
           </div>
           <p>{task.acceptance}</p>
+          {task.dependsOn?.map((key:string)=><Button key={key} secondary onClick={()=>setCurrent(key)}>
+            {t('前置任务')} · {tasks.find(row=>row.id===key)?.goal.slice(0,36) ?? key}
+          </Button>)}
           <WorkConversationStatus data={data} conversationId={task.workerConversationId} />
           <div className="row wrap">
             <span className="state-pill">

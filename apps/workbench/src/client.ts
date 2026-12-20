@@ -22,6 +22,7 @@ export function setConnection(connection: Connection) {
   current = connection;
   sessionStorage.setItem('echo.connection', JSON.stringify(connection));
 }
+export function queryEndpoint() { return current.url + '/mcp'; }
 export function extensionURL(ticket: string) {
   return current.url + '/extension-view/' + encodeURIComponent(ticket);
 }

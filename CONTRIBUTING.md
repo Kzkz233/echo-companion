@@ -6,7 +6,7 @@
 
 请提供应用版本、操作系统、复现步骤、预期结果和实际结果。界面问题可附脱敏截图，运行问题可附相关错误和请求编号。凭据、伙伴私有提示词、聊天记录及本机资料应从附件中移除。
 
-[提交 Issue](https://github.com/Kzkz233/echo-agent/issues) · [安全说明](SECURITY.md)
+[提交 Issue](https://github.com/Kzkz233/echo-companion/issues) · [安全说明](SECURITY.md)
 
 ## 开发环境
 

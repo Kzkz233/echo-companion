@@ -22,6 +22,7 @@ export type Operation = {
   mcp: boolean;
   roleOnly?: boolean;
   mainOnly?: boolean;
+  shortQuery?:import('../orchestration/coordinator.ts').ShortQuery;
   /** Optional plugin projection for the current agent tool catalog. Domain handlers still validate writes. */
   offerToAgent?: (caller: Caller) => boolean;
   toolInputSchema?: Record<string, unknown>;
@@ -35,6 +36,13 @@ type OwnerScope = {
   active: boolean;
 };
 export class Registry {
+  private agentPolicy: (op:Operation, c:Caller)=>boolean = () => true;
+  private mainIdentity: (c:Caller)=>boolean = () => false;
+  setAgentPolicy(main:(c:Caller)=>boolean, policy:(op:Operation,c:Caller)=>boolean) {
+    this.mainIdentity=main;
+    this.agentPolicy=policy;
+  }
+  isCoordinator(caller:Caller){return this.mainIdentity(caller)}
   private maintenance = false;
   beginUpdate() {
     invariant([...this.calls.values()].reduce((sum, calls) => sum + calls.size, 0) <= 1,
@@ -154,6 +162,7 @@ export class Registry {
     return caller.permissions.has('*') || caller.permissions.has(permission);
   }
   private inScope(operation: Operation, caller: Caller) {
+    if (!this.agentPolicy(operation,caller)) return false;
     return !operation.roleOnly || caller.kind === 'internal' ||
       (caller.kind === 'mcp' && Boolean(caller.personaId && caller.conversationId));
   }

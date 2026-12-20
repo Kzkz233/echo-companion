@@ -27,8 +27,8 @@ try {
   );
   if (!process.argv.includes('--update-only')) {
     await cp(
-      join(root, 'apps/desktop/target/release/bundle/nsis', `Echo Agent_${info.version}_x64-setup.exe`),
-      join(output, `Echo-Agent_${info.version}_x64-setup.exe`),
+      join(root, 'apps/desktop/target/release/bundle/nsis', `Echo Companion_${info.version}_x64-setup.exe`),
+      join(output, `Echo-Companion_${info.version}_x64-setup.exe`),
     );
   }
   console.log('Prepared verified update package.');

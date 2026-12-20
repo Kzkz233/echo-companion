@@ -77,7 +77,7 @@ export class Embeddings {
           cardinality: 'one',
         });
         contributeInferenceTask(ctx, {
-          id: inferenceTasks.embedding,
+          id: inferenceTasks.embedding, settingsOwner: 'semantic',
           label: '共享语义向量',
           scope: 'shared',
           operation: 'embed',

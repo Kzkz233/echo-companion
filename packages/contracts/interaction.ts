@@ -16,6 +16,7 @@ export const conversationPermissions = z.object({
       approvals: z.enum(['deny', 'ask']).default('deny'),
     })
     .default({ sandbox: 'read-only', approvals: 'deny' }),
+  acp: z.object({approvals:z.enum(['deny','ask'])}).optional(),
   dsh: z
     .object({ approvals: z.enum(['deny', 'ask']).default('deny') })
     .default({ approvals: 'deny' }),

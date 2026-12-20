@@ -574,6 +574,20 @@ export class Mailbox {
         arrivalsContract(this.store, ctx);
         const op = operations(ctx, 'mail');
         op(
+          'headers',
+          '查找本伙伴已同步的邮件标题，不返回正文、草稿或账户设置。',
+          z.object({ query: z.string().trim().max(1000).default('') }),
+          'mail.read',
+          (v,_signal,caller) => {
+            const allowed = new Set(mailCallerAccounts(this.store,caller).map(a=>a.id));
+            return this.store.documents<Mail>('mail')
+              .filter(m=>!m.removedAt && allowed.has(m.accountId) &&
+                (m.subject+' '+m.from).toLowerCase().includes(v.query.toLowerCase()))
+              .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10)
+              .map(({id,date,subject,from})=>({id,date,subject,from}));
+          },true,{topic:'mail',description:'按发件人或标题查最近十封邮件',arguments:({query})=>({query})},
+        );
+        op(
           'list',
           '账户、邮件与草稿',
           z.object({

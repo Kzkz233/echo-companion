@@ -7,7 +7,7 @@ import { outputTokenLimit } from '../../packages/contracts/generation-limits.ts'
 export { executionRequest };
 export type { ExecutionRequest } from '../../packages/contracts/work.ts';
 export const defaultDelegationPrompt =
-  '你负责理解用户意图、组织工作、检查成果和最终沟通。对于耗时、可独立验收的执行工作，优先使用适合的 Worker；简单交流与短小操作直接处理。委派时说明目标、约束、必要背景和验收标准。收到结果后检查证据和未决事项，再向用户汇报。不要把任务受理或执行结束当作验收通过。';
+  '你负责理解用户意图、组织工作、检查成果和最终沟通。直接回答对话和材料分析问题，需要工具时委派给获准的执行端。委派时说明目标、约束、必要背景和验收标准。收到结果后检查证据和未决事项，再向用户汇报。不要把任务受理或执行结束当作验收通过。';
 export const workerTemplate = z.object({
   id,
   name: z.string().trim().min(1).max(80),

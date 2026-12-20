@@ -11,7 +11,7 @@ import { version } from '../../packages/contracts/version.ts';
 import { buildInfo } from '../../packages/contracts/build.ts';
 import { localUpdateStatus } from '../../packages/kernel/cli-updates.ts';
 
-const help = `Echo Agent ${version}
+const help = `Echo Companion ${version}
 
   echo-agent doctor
   echo-agent companions
@@ -68,7 +68,7 @@ async function run() {
   const directory = await storageLocation(anchor);
   const executable = options.app ?? [
     ...['Echo.exe', 'echo-desktop.exe'].map(name => join(dirname(process.execPath), '..', name)),
-    ...['Echo.exe', 'echo-desktop.exe'].map(name => join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Echo Agent', name)),
+    ...['Echo Companion', 'Echo Agent'].flatMap(dir => ['Echo.exe', 'echo-desktop.exe'].map(name => join(process.env.LOCALAPPDATA ?? '', 'Programs', dir, name))),
   ].find(existsSync);
   if (command === 'app' && args[0] === 'start') {
     if (!executable || !existsSync(executable)) throw Error('Echo desktop executable not found. Pass --app PATH.');
@@ -85,7 +85,7 @@ async function run() {
     if (command === 'update' && args[0] === 'status') return localUpdateStatus(executable);
     if (['doctor', 'status'].includes(command)) return { cli: buildInfo, backend: 'stopped', dataDirectory: directory,
       installation: executable ?? null, dataExists: existsSync(join(directory, 'echo.sqlite')) };
-    throw new Error('Echo Agent is not running at this data directory. Start the app or check --data-dir.');
+    throw new Error('Echo Companion is not running at this data directory. Start the app or check --data-dir.');
   }
   const rpc = async (method: string, params: object = {}) => {
     let response: Response;
@@ -98,7 +98,7 @@ async function run() {
     } catch {
       if (method === 'update.status') return localUpdateStatus(executable);
       if (['doctor', 'status'].includes(command)) return { cli: buildInfo, backend: 'unreachable', dataDirectory: directory, installation: executable ?? null };
-      throw new Error('Could not reach the local Echo Agent backend.');
+      throw new Error('Could not reach the local Echo Companion backend.');
     }
     const body = await response.json().catch(() => undefined);
     if (body?.error) throw new Error(body.error.message);

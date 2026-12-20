@@ -1,4 +1,4 @@
-# Echo Agent CLI
+# Echo Companion CLI
 
 安装目录中的 `echo-agent.cmd` 使用桌面版同一个后端、伙伴、权限和会话，不另建 Agent。安装包包含运行环境。`--data-dir PATH` 指向数据入口目录，也可设置 `ECHO_DATA_DIR`。
 

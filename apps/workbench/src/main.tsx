@@ -52,6 +52,7 @@ import { CharacterHome, GroupView } from './character-workspace.tsx';
 import { TaskWorkspace } from './task-workspace.tsx';
 import { ModelChoice } from './model-choice.tsx';
 import { PluginInferenceRoutes } from './plugin-inference-routes.tsx';
+import { QueryClients } from './query-clients.tsx';
 import { ExternalMcpView } from './external-mcp-view.tsx';
 import './character-style.css';
 import './design-system.css';
@@ -1309,6 +1310,10 @@ function App() {
                   <AppearanceSettings />
                 ) : page === 'backends' ? (
                   <Backends />
+                ) : page === 'executors' ? (
+                  <ExecutorsView />
+                ) : page === 'mcp-clients' ? (
+                  <QueryClients data={data} />
                 ) : page === 'plugins' ? (
                   <ExtensionSettings />
                 ) : page === 'updates' ? (
@@ -1661,6 +1666,23 @@ function Memories({ initialCategory }: any = {}) {
       )}
     </>
   );
+}
+function ExecutorsView() {
+  const {data,act}=useApp();
+  const workers=data.inference.adapters.filter((adapter:any)=>adapter.workerOnly);
+  return <>
+    <Title title={t('工作端')} />
+    <div className="card"><strong>Pi · {t('内置执行器')}</strong><p>{t('使用已有的对话模型，按任务权限调用工具。')}</p></div>
+    {workers.map((w:any)=>{
+      const profiles=data.profiles.filter((p:any)=>p.adapterId===w.id && p.eligibility?.worker);
+      return <details key={w.id} className="card advanced-settings">
+        <summary>{t(w.label)} · {t('可选配置')} {profiles.length}</summary>
+        {w.engine==='acp' && <p className="muted">{t('仅选择可信的 ACP 程序。模型 ID 可填 default。外部程序自行管理工具和登录，每次启动需审批。')}</p>}
+        <Suspense fallback={null}><BackendsView data={data} act={act} owner={w.owner} embedded /></Suspense>
+      </details>;
+    })}
+    <p className="muted">{t('更多工作端可在扩展中启用。')}</p>
+  </>;
 }
 function Backends() {
   const { data, act } = useApp();

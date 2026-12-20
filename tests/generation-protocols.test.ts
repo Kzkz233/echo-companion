@@ -249,12 +249,12 @@ for (const protocol of generationProtocol.options)
         async () => 'fixture-key',
         () => new Set(['fixture.read']),
       );
-      const signal = AbortSignal.timeout(10000);
+      // Each independent probe gets its full deadline, including after credential and image checks.
       const result = await pi.generate({
         profile,
         messages: [{ role: 'user', text: 'Read the fixture' }],
         requestId: 'fixture-pi',
-        signal,
+        signal: AbortSignal.timeout(10000),
       });
       assert.equal(result.text, 'Fixture reply');
       assert.equal(toolRuns, 1);
@@ -306,7 +306,7 @@ for (const protocol of generationProtocol.options)
           await app.api.generate({
             profile,
             requestId: 'fixture-api',
-            signal,
+            signal: AbortSignal.timeout(10000),
             onDelta: (value) => deltas.push(value),
             messages: [
               { role: 'system', text: 'Only report the image.' },
@@ -326,7 +326,7 @@ for (const protocol of generationProtocol.options)
           app.api.generate({
             profile,
             requestId: 'fixture-truncated',
-            signal,
+            signal: AbortSignal.timeout(10000),
             messages: [{ role: 'user', text: 'Truncate fixture' }],
           }),
           { code: 'provider_stream_lost', uncertain: true },

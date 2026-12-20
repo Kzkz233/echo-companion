@@ -21,7 +21,7 @@ export function registerChatSetup(app: Application) {
       return api.listModels(profileSchema.parse({ id: 'preview', kind: 'api', ...target, timeoutMs: 20000 }));
     } });
   app.registry.register({ name: 'models.setupChat', owner: 'core', description: '连接聊天模型', mcp: false,
-    permission: 'system.write', input: chatSetup.extend({ requestId: z.string().uuid(), model: z.string().trim().min(1).max(300) }),
+    permission: 'system.write', input: chatSetup.extend({ vision: z.boolean().default(false), requestId: z.string().uuid(), model: z.string().trim().min(1).max(300) }),
     output: z.object({ id: z.string() }), run: async input => {
       const target = service(input), catalog = app.router.inference;
       const connectionId = 'service-' + input.requestId, id = 'chat-' + input.requestId, reference = 'connection-' + connectionId;
@@ -40,7 +40,7 @@ export function registerChatSetup(app: Application) {
             config: { endpoint: target.endpoint, protocol: target.protocol, ...(input.secret ? { apiKeyRef: reference } : {}) } });
           createdConnection = true;
         }
-        await catalog.saveModel({ id, name: input.model.slice(0,100), connectionId, model: input.model, generation: { enabled: true, inputs: ['text'] } });
+        await catalog.saveModel({ id, name: input.model.slice(0,100), connectionId, model: input.model, generation: { enabled: true, inputs: input.vision ? ['text','image'] : ['text'] } });
         app.events.emit('connections.changed', {});
         return { id };
       } catch (error) {

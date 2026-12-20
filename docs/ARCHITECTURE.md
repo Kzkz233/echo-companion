@@ -1,6 +1,6 @@
 # Architecture
 
-Echo is a desktop agent application built around canonical conversations, typed operations and lifecycle-managed extensions. The host owns authorization, persistence and execution. Plugins contribute product capabilities through versioned contracts.
+Echo Companion combines personal conversations, typed operations and lifecycle-managed extensions. The main conversation coordinates delivery, preferences, delegations and review. Business actions run in a scoped worker or an explicitly registered read-only query. See [execution boundaries](ORCHESTRATION.md). The host owns authorization, persistence and execution. Plugins contribute product capabilities through versioned contracts.
 
 ## Layers
 
@@ -24,6 +24,7 @@ flowchart TB
   Workers --> Pi
   Workers --> DSH[Optional DSH worker]
   Workers --> Codex[Optional Codex worker]
+  Workers --> ACP[Optional ACP client]
   Features[Optional feature packages] --> Ops
   Features --> Ports[Versioned typed extension points / events]
   Ports --> Kernel

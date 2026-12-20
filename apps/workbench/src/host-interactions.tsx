@@ -178,7 +178,7 @@ export function EchoToolSettings({ permissions, onSave }: {
 }) {
   return (
     <label className="field">
-      <span>{t('主会话工具模式')}</span>
+      <span>{t('主会话编排权限')}</span>
       <select value={permissions.pi.echoTools ?? permissions.pi.tools} onChange={(event) =>
         onSave({
           ...permissions,
@@ -193,7 +193,7 @@ export function EchoToolSettings({ permissions, onSave }: {
         <option value="ask">{t('变更前确认')}</option>
         <option value="granted">{t('直接调用')}</option>
       </select>
-      <small>{t('仅适用于已授权的 Echo 工具。文件权限及工具自身的审批单独生效。')}</small>
+      <small>{t('仅影响已授权的任务安排、查询和偏好管理。子任务的目录、终端及工具权限单独设置。')}</small>
     </label>
   );
 }

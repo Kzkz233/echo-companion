@@ -640,7 +640,7 @@ export class Agenda {
             const range = agendaDayRange(i, timezone);
             return Boolean(range && range[0] <= v.to && range[1] >= v.from);
           });
-        });
+        }, true, {topic:'calendar',description:'查询本伙伴 from 到 to 的日程，日期格式 YYYY-MM-DD',arguments:({from,to},identity)=>({from,to,personaId:identity.personaId})});
         op('reminders', 'Read reminder history', z.object({ before: id.optional(), limit: z.number().int().min(1).max(300).default(300) }), 'agenda.read', (v) =>
           this.store.documentHistory<{id:string; outputId?:string}>('agenda-reminders', 'createdAt', v.limit, v.before).map(notice => {
             if (!notice.outputId) return notice;

@@ -13,4 +13,4 @@
 | [0.14.1 验收记录](../VERIFICATION-0.14.1.md) | 对应版本验收 |
 | [0.12 发布审计](../RELEASE-AUDIT-0.12.md) | 对应版本的发布范围检查 |
 
-[已发布版本](https://github.com/Kzkz233/echo-agent/releases)
+[已发布版本](https://github.com/Kzkz233/echo-companion/releases)

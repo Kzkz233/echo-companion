@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $installerPath = (Resolve-Path -LiteralPath $Installer).Path
 $previousPath = if ($PreviousInstaller) { (Resolve-Path -LiteralPath $PreviousInstaller).Path } else { $installerPath }
-$registryRelative = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Echo Agent'
+$registryRelative = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Echo Companion'
 foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32.RegistryHive]::LocalMachine)) {
   foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64,[Microsoft.Win32.RegistryView]::Registry32)) {
     $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive,$view)
@@ -15,7 +15,7 @@ foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32
     finally { $baseKey.Dispose() }
   }
 }
-$manufacturerKey = 'HKCU:\Software\echo\Echo Agent'
+$manufacturerKey = 'HKCU:\Software\echo\Echo Companion'
 if (Test-Path -LiteralPath $manufacturerKey) { throw 'An existing Echo installer preference must not be overwritten.' }
 $runKey = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if ($runKey.GetValueNames() -contains 'Echo Agent') { throw 'An existing Echo autostart entry must not be changed.' }
@@ -149,7 +149,7 @@ for await (const line of readline.createInterface({input:process.stdin})) {
   if ($success -and (Test-Path -LiteralPath $manufacturerKey)) {
     $registered = (Get-Item $manufacturerKey).GetValue('')
     $resolvedRegistry = (Resolve-Path -LiteralPath $manufacturerKey).ProviderPath
-    if ($registered -eq $installation -and $resolvedRegistry -eq 'HKEY_CURRENT_USER\Software\echo\Echo Agent') { Remove-Item -LiteralPath $manufacturerKey -Recurse -Force }
+    if ($registered -eq $installation -and $resolvedRegistry -eq 'HKEY_CURRENT_USER\Software\echo\Echo Companion') { Remove-Item -LiteralPath $manufacturerKey -Recurse -Force }
     else { throw 'Installer preference ownership changed; retained it.' }
   }
   if ($success) {

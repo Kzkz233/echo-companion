@@ -15,7 +15,7 @@ const publicPlugins = new Set([
   'agenda', 'approvals', 'assets', 'asr', 'avatar', 'backup', 'browser-use', 'care', 'channels', 'chatstick', 'computer-use', 'delegation',
   'documents', 'embeddings', 'files', 'groups', 'knowledge', 'local-models', 'mail', 'mail-actions',
   'mail-triggers', 'memory', 'notifications', 'observation', 'persona', 'qq', 'reflections',
-  'review', 'scheduler', 'semantic', 'worker-codex', 'worker-dsh', 'zotero',
+  'review', 'scheduler', 'semantic', 'worker-acp', 'worker-codex', 'worker-dsh', 'zotero',
 ]);
 const policySchema = z.object({
   publicCheckout: z.string().refine(isAbsolute),
@@ -83,7 +83,7 @@ const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).v
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid release version');
 const tag = 'v' + version;
 const source = 'Echo-' + version + '-source.zip';
-const installer = 'Echo-Agent_' + version + '_x64-setup.exe';
+const installer = 'Echo-Companion_' + version + '_x64-setup.exe';
 const update = 'Echo-' + version + '-public-win-x64.echo-update';
 const names = [source, installer, update];
 const parent = resolve(process.env.ECHO_RELEASE_DIR ?? join(root, 'dist', 'release', 'public'));
@@ -152,7 +152,7 @@ try {
     const files = join(staging, 'files');
     await mkdir(files);
     await cp(freshArchive, join(files, source));
-    await cp(join(root, 'apps/desktop/target/release/bundle/nsis', 'Echo Agent_' + version + '_x64-setup.exe'), join(files, installer));
+    await cp(join(root, 'apps/desktop/target/release/bundle/nsis', 'Echo Companion_' + version + '_x64-setup.exe'), join(files, installer));
     await auditInstaller(join(files, installer), join(staging, 'installer'));
     const portable = join(staging, 'portable');
     await mkdir(portable);
@@ -197,7 +197,7 @@ try {
     const notesPath = join(root, 'docs/releases', version + '.md');
     const notes = await access(notesPath).then(() => ['--notes-file', notesPath],
       () => ['--notes', 'Verified Windows x64 installer and source archive.']);
-    gh('release', 'create', tag, '--repo', policy.repository, '--verify-tag', '--title', 'Echo Agent ' + version,
+    gh('release', 'create', tag, '--repo', policy.repository, '--verify-tag', '--title', 'Echo Companion ' + version,
       ...notes, ...[...names, shaFile].map(name => join(destination, name)));
     const release = JSON.parse(gh('api', 'repos/' + policy.repository + '/releases/tags/' + tag)) as {
       draft: boolean; assets: { name: string; digest: string }[];

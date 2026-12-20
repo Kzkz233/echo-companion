@@ -112,7 +112,8 @@ test('the DeepSeek template is inert until configured and uses the shared role t
 
 test('an HTTP MCP server can be discovered and used through Pi role permissions', async (t) => {
   const app = await setup(t, []);
-  const c = conversation(app);
+  const main = conversation(app,{kind:'main'});
+  const c = conversation(app,{kind:'worker'});
   let calls = 0;
   const http = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, `Bearer ${token}`);
@@ -154,10 +155,13 @@ test('an HTTP MCP server can be discovered and used through Pi role permissions'
   );
   app.store.put('characters', c.personaId, {
     id: c.personaId,
-    mainConversationId: c.id,
+    mainConversationId: main.id,
     independentToolGrants: true,
     toolPermissions: [tool.permission],
   });
+  await assert.rejects(app.registry.call(tool.name, { id: 'alpha' }, { ...untrusted, conversationId:main.id }), /权限/);
+  app.store.put('character-settings.delegation',c.personaId,{toolPermissions:[tool.permission]});
+  app.store.saveConversation({...c,kind:'worker',permissions:conversationPermissions.parse({echoTools:[tool.permission]})});
   const catalog = await app.registry.call('system.bootstrap', {}, internal);
   assert.equal(
     catalog.mcpPermissionCatalog.find((row: any) => row.permission === tool.permission)?.external

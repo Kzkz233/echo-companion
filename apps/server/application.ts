@@ -1,3 +1,5 @@
+import { installClientManagement } from './query-clients.ts';
+import { installCoordinator } from '../../packages/orchestration/coordinator.ts';
 import { Maintenance, contributeMaintenance } from '../../packages/kernel/maintenance.ts';
 import { occurrenceHistory } from '../../packages/kernel/schedule-policy.ts';
 import { latestFailedTaskExecutions, recordedTasks, taskExecutionFailures, taskHistory } from '../../packages/kernel/task-history.ts';
@@ -33,7 +35,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { conversationPermissions, hostAnswerSchema } from '../../packages/contracts/interaction.ts';
-import { echoToolPermissions, migrateRoleToolGrants, type HarnessMcp } from '../../packages/kernel/tool-access.ts';
+import { echoToolPermissions, migrateRoleToolGrants, type HarnessMcpProvider } from '../../packages/kernel/tool-access.ts';
 import { projectRoot } from '../../packages/backends/project-root.ts';
 import {
   id,
@@ -86,6 +88,8 @@ import { MailActions } from '../../plugins/mail-actions/index.ts';
 import { SemanticSearch } from '../../plugins/semantic/index.ts';
 import { ApiBackend } from '../../packages/backends/api.ts';
 import { CodexBackend } from '../../packages/backends/codex.ts';
+import { AcpBackend } from '../../packages/backends/acp.ts';
+import acpWorkerManifest from '../../plugins/worker-acp/echo-plugin.json' with { type: 'json' };
 import { DshBackend } from '../../packages/backends/dsh.ts';
 import { workerPlugin } from '../../packages/backends/worker-plugin.ts';
 import codexWorkerManifest from '../../plugins/worker-codex/echo-plugin.json' with { type: 'json' };
@@ -115,6 +119,7 @@ export class Application {
   readonly store: Store;
   readonly events = new Events();
   readonly registry = new Registry();
+  readonly coordinator:ReturnType<typeof installCoordinator>;
   readonly capabilities = new Capabilities();
   readonly clock = new Clock();
   readonly plugins = new PluginManager(this.registry, this.capabilities);
@@ -156,7 +161,7 @@ export class Application {
   readonly updates: Updates;
   readonly modelNetwork: ReturnType<typeof createModelNetwork>;
   private closing = false;
-  private harnessMcp?: (principal: { conversationId: string; personaId: string }) => HarnessMcp;
+  private harnessMcp?: HarnessMcpProvider;
   private constructor(
     readonly runtime: string,
     readonly project: string,
@@ -245,12 +250,13 @@ export class Application {
             return this.registry.call(name, input, caller, signal);
           },
         }),
+      'app-server',
     );
     const dshWorker = workerPlugin(dshWorkerManifest, this.router, () => {
       const backend = new DshBackend(runtime, this.store, (ref) => this.secrets.get(ref));
       backend.setEchoMcp(this.harnessMcp);
       return backend;
-    });
+    }, 'dsh-sdk');
     installCoreInference(this.router.inference, this.router.backends, this.api);
     this.embeddings = new Embeddings(this.router);
     this.localResources = new LocalModelPool(()=>localRuntimeConfig.parse(this.store.get('models.config',this.store.get('local-models.config',{}))));
@@ -342,6 +348,7 @@ export class Application {
       nativePath,
       this.materials,
       this.triggerActions,
+      ref=>this.secrets.identity(ref),
     );
     this.reviews = new Reviews(
       this.store,
@@ -376,9 +383,13 @@ export class Application {
       this.extensions,
       () => this.events.emit('frontend.changed', {}),
     );
+    const delegation = new Delegations(this.store, this.router, this.events, this.clock, this.deliveries);
+    this.coordinator=installCoordinator(this.store,this.registry,()=>this.plugins.characterPermissions(),id=>delegation.config(id));
+    delegation.coordination=this.coordinator;
     for (const plugin of [
       codexWorker,
       dshWorker,
+      workerPlugin(acpWorkerManifest,this.router,()=>new AcpBackend(runtime,()=>this.harnessMcp),'acp-stdio'),
       new Groups(this.store, this.router, this.events).plugin(),
       chatStickPlugin(this.store, this.files, this.router),
       this.care.plugin(),
@@ -411,7 +422,7 @@ export class Application {
       { ...this.embeddings.plugin(), component: 'models', internalComponent: true },
       { ...this.localModels.plugin(), component: 'models', internalComponent: true },
       this.knowledge.plugin(),
-      new Delegations(this.store, this.router, this.events, this.clock, this.deliveries).plugin(),
+      delegation.plugin(),
       modelServicesComponent(this.store, localRuntimeConfig),
       clockComponent(this.store, this.clock),
       storageComponent(this.store, this.plugins),
@@ -543,6 +554,7 @@ export class Application {
       if (!options.plugins) migrateRoleToolGrants(app.store, app.plugins.characterPermissions());
       if (!options.plugins) await app.migrateTaskRecipients();
       await app.router.inference.refresh();
+      if (app.plugins.active.has('observation')) app.observations.pinExistingDestinations();
       if (!options.plugins && app.store.documents<any>('characters').some(c=>
         ['echo-starter-hina','echo-starter-miyu'].includes(c.package?.id) || app.store.get('starter.art.pending.'+c.id,false))) {
         await app.registry.call('characters.examples.refresh',{requestId:randomUUID()},internal).catch(error=>
@@ -574,6 +586,7 @@ export class Application {
         });
   }
   private coreOperations() {
+    installClientManagement(this);
     const outputs: Record<string, z.ZodType> = {
       'connections.save': connectionSchema,
       'connections.delete': z.object({ deleted: z.boolean() }),
@@ -688,11 +701,12 @@ export class Application {
         const effective = echoToolPermissions(this.store, false, { conversationId:conversation.id, personaId:conversation.personaId }, this.plugins.characterPermissions());
         const allowed = (permission:string) => effective.has(permission) && caller.permissions.has(permission);
         const autonomous = this.store.document<{autonomous?:boolean}>('character-settings.delegation',conversation.personaId)?.autonomous !== false;
+        const direct = new Set(this.registry.list(caller,true).map(op=>op.name));
         const plugins = this.pluginReadiness(this.plugins.list()).map(plugin => {
           const owned = tools.filter(tool => tool.owner === plugin.id);
           return { id:plugin.id, name:plugin.name, enabled:plugin.enabled,
             roleFeature:plugin.characterConfigurable ? characterEnabled(this.store, conversation.personaId, plugin.id) : undefined,
-            missing:'toolSetup' in plugin ? plugin.toolSetup.missing : [], tools:owned.map(tool => ({name:tool.name,granted:allowed(tool.permission) && (!tool.mainOnly || role?.mainConversationId === conversation.id)})),
+            missing:'toolSetup' in plugin ? plugin.toolSetup.missing : [], tools:owned.map(tool => ({name:tool.name,granted:allowed(tool.permission) && direct.has(tool.name)})),
             taskAccess:Object.entries(plugin.agentTasks ?? {}).map(([type, access]) => ({type,
               granted:plugin.enabled && autonomous && characterEnabled(this.store,conversation.personaId,plugin.id) && allowed(access.permission) && allowed('delegation.write') && role?.mainConversationId === conversation.id,
               fields:access.fields})) };
@@ -704,9 +718,9 @@ export class Application {
         const registered = new Set(tools.map(tool => tool.permission));
         const external = this.externalMcp.list().map(server => ({id:server.id, name:server.name,
           enabled:server.enabled, missingCredential:server.config.kind === 'deepseek' && !server.hasCredential,
-          tools:server.tools.map(tool => ({name:tool.title,registered:registered.has(tool.permission),granted:allowed(tool.permission)}))}))
+          tools:server.tools.map(tool => ({name:tool.title,registered:registered.has(tool.permission),granted:allowed(tool.permission) && !this.registry.isCoordinator(caller)}))}))
           .filter(server => [server.id,server.name,...server.tools.map(tool=>tool.name)].some(name=>name.toLowerCase().includes(query)));
-        return { plugins, external, available:available?.filter(tool => tool.name.toLowerCase().includes(query)).map(tool=>tool.name),
+        return { plugins, external, lookups:this.coordinator.topics(caller), available:available?.filter(tool => tool.name.toLowerCase().includes(query)).map(tool=>tool.name),
           channels:(await this.deliveries.catalog(conversation.id,signal)).map(({id,label,style})=>({id,label,style})) };
       }, true, true);
     op('automation.manage', '在当前伙伴下查看、创建、编辑、启停或执行已注册的自动化任务',
@@ -1122,10 +1136,15 @@ export class Application {
       await this.router.inference.refresh();
       return {
         profiles: this.router.profiles(),
+        services:this.router.inference.connections().map(({id,name,adapterId,config})=>{
+          let destination='';
+          try { destination=new URL(String(config.endpoint)).origin; } catch {}
+          return {id,name,adapterId,destination};
+        }),
         adapters: this.router.inference
           .adapters()
-          .map(({ id, label, owner, workerOnly, generation, embedding }) => ({
-            id,
+          .map(({ id, label, owner, workerOnly, generation, embedding, engine }) => ({
+            id, engine,
             label,
             owner,
             workerOnly,
@@ -1793,7 +1812,7 @@ export class Application {
     );
   }
   bindHarnessMcp(
-    bridge: ((principal: { conversationId: string; personaId: string }) => HarnessMcp) | undefined,
+    bridge: HarnessMcpProvider | undefined,
   ) {
     this.harnessMcp = bridge;
     (this.router.backends.get('dsh') as DshBackend | undefined)?.setEchoMcp?.(bridge);

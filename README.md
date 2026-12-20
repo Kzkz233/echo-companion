@@ -2,19 +2,19 @@
   <img src="apps/desktop/icons/icon.png" width="80" height="80" alt="Echo 标志">
 </p>
 
-<h1 align="center">Echo Agent</h1>
+<h1 align="center">Echo Companion</h1>
 
-<p align="center">有记忆、能协作的桌面 AI 伙伴。</p>
+<p align="center">可定制、面向长期陪伴的个人 AI 伙伴。</p>
 
 <p align="center">
-  <a href="https://github.com/Kzkz233/echo-agent/releases/latest">下载 Windows 版</a> ·
+  <a href="https://github.com/Kzkz233/echo-companion/releases/latest">下载 Windows 版</a> ·
   <a href="docs/GETTING-STARTED.md">快速开始</a> ·
   <a href="docs/README.md">文档</a> ·
-  <a href="https://github.com/Kzkz233/echo-agent/releases">更新日志</a>
+  <a href="https://github.com/Kzkz233/echo-companion/releases">更新日志</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kzkz233/echo-agent/releases/latest"><img src="https://img.shields.io/github/v/release/Kzkz233/echo-agent?label=release&amp;color=242931" alt="最新版本"></a>
+  <a href="https://github.com/Kzkz233/echo-companion/releases/latest"><img src="https://img.shields.io/github/v/release/Kzkz233/echo-companion?label=release&amp;color=242931" alt="最新版本"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-242931" alt="Apache 2.0"></a>
 </p>
 
@@ -23,7 +23,7 @@
   <img src="docs/screenshots/chat-light.png" alt="Echo 聊天界面，展示示例伙伴 Aria 的连续对话" width="1100">
 </picture>
 
-Echo 是一款开源的 Windows 桌面应用。你可以和 AI 伙伴聊天，请她查资料，也可以把需要持续跟进的事交给她。每位伙伴都有自己的记忆。你为她选择模型，也决定她能使用哪些工具。
+Echo Companion 是一款开源的个人 AI 伙伴应用，目前支持 Windows。每位伙伴都有自己的对话、记忆和权限。伙伴负责沟通和安排工作，具体任务交给内置工作端，也可以交给你已配置的 Codex、DeepSeek Harness 或 ACP 工作端。
 
 ## 核心能力
 
@@ -37,7 +37,7 @@ Echo 是一款开源的 Windows 桌面应用。你可以和 AI 伙伴聊天，�
 
 1. 下载最新 Release 中的 **Windows x64 安装程序**，文件名以 `_x64-setup.exe` 结尾。
 2. 在欢迎页选择先和 Aria 还是 Coda 聊，点击 **开始聊天**。
-3. 连接支持工具调用的语言模型。首次设置完成后，两位伙伴都会出现在侧栏。模型也可以在 **设置 → 模型服务** 中管理。
+3. 连接支持工具调用的语言模型。首次设置完成后，两位伙伴都会出现在侧栏。模型也可以在 **设置 → 服务连接 → 模型服务** 中管理。
 
 安装程序会检测 WebView2，缺失时引导安装。Aria 和 Coda 各有自己的桌宠和八张聊天表情。从 0.22.15 起提供这两位初始伙伴。
 
@@ -47,7 +47,7 @@ Echo 是一款开源的 Windows 桌面应用。你可以和 AI 伙伴聊天，�
 
 | 使用 Echo | 开发与扩展 |
 | --- | --- |
-| [伙伴、记忆与群聊](docs/CHARACTERS.md) | [应用架构](docs/ARCHITECTURE.md) |
+| [伙伴、记忆与群聊](docs/CHARACTERS.md) | [应用架构](docs/ARCHITECTURE.md) · [任务编排与授权](docs/ORCHESTRATION.md) |
 | [任务与自动化](docs/FEATURES.md#任务与自动化) | [插件开发](docs/PLUGINS.md) |
 | [知识库与音视频](docs/FEATURES.md#知识库与音视频) | [独立扩展](docs/independent-extensions.md) |
 | [模型服务](docs/INFERENCE.md) | [界面与主题](docs/DESIGN-SYSTEM.md) |
@@ -65,7 +65,7 @@ Echo 是一款开源的 Windows 桌面应用。你可以和 AI 伙伴聊天，�
 
 欢迎提交问题、文档改进和代码贡献。报告问题时，请附版本、复现步骤及经过脱敏的日志。开发环境和验证方法见贡献指南。
 
-[问题反馈](https://github.com/Kzkz233/echo-agent/issues) · [贡献指南](CONTRIBUTING.md)
+[问题反馈](https://github.com/Kzkz233/echo-companion/issues) · [贡献指南](CONTRIBUTING.md)
 
 ## 许可证
 

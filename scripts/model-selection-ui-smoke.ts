@@ -169,6 +169,16 @@ const values = async (label: string, scope: any = page) =>
       .evaluateAll((nodes: HTMLOptionElement[]) => nodes.map((node) => node.value))
   ).filter(Boolean);
 try {
+  await app.plugins.enable('worker-acp');
+  await app.router.inference.refresh();
+  await go('window=settings&page=executors');
+  await page.getByRole('heading',{name:'工作端',exact:true}).waitFor();
+  await page.locator('summary').filter({hasText:'ACP'}).first().click();
+  await page.getByText('可执行程序',{exact:true}).last().waitFor();
+  await go('window=settings&page=mcp-clients');
+  await page.getByRole('heading',{name:'授权客户端',exact:true}).waitFor();
+  assert(await page.getByRole('button',{name:'创建只读授权'}).isDisabled());
+  await app.plugins.disable('worker-acp');
   await go('window=settings&page=plugins');
   await page.locator('[data-plugin="semantic"]').click();
   await page.getByLabel('查询优化', { exact: true }).waitFor();
@@ -182,7 +192,7 @@ try {
       .evaluate((node: HTMLOptionElement) => node.disabled),
     true,
   );
-  assert.deepEqual((await values('共享语义向量')).sort(), ['language', 'vectors', 'vision']);
+  assert.deepEqual((await values('共享语义向量')).sort(), ['echo-bge-small-zh', 'language', 'vectors', 'vision']);
   await page.locator('[data-plugin="selectionfixture"]').click();
   await page.getByLabel('Global query model', { exact: true }).waitFor();
   assert.deepEqual((await values('Global query model')).sort(), ['language', 'vision']);
@@ -212,6 +222,7 @@ try {
   assert.equal(await worker.getByLabel('子任务执行方式', { exact: true }).inputValue(), 'choose');
   await worker.getByLabel('子任务执行方式', { exact: true }).selectOption('fixed');
   await worker.getByLabel('指定执行器', { exact: true }).selectOption('worker-dsh.provider');
+  await worker.locator('summary').filter({hasText:'子任务默认思考强度'}).click();
   await worker.getByLabel('子任务默认思考强度', { exact: true }).selectOption('high');
   assert.equal(await worker.getByLabel('子任务默认思考强度', { exact: true }).inputValue(), 'high');
   assert.equal(await worker.getByLabel('执行模型', { exact: true }).inputValue(), 'dsh-worker');
@@ -249,6 +260,9 @@ try {
   await page.locator('.task-tabs button').filter({ hasText: 'Watch fixture' }).click();
   await page.getByLabel('视觉模型', { exact: true }).waitFor();
   assert.deepEqual(await values('视觉模型'), ['vision']);
+  await page.getByRole('button',{name:'添加模型连接'}).first().click();
+  await page.getByText('连接视觉模型',{exact:true}).first().waitFor();
+  await page.getByRole('button',{name:'取消添加'}).first().click();
   assert(
     await page
       .getByLabel('视觉模型', { exact: true })

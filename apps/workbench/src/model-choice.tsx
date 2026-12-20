@@ -1,3 +1,5 @@
+import { QuickModel } from './quick-model.tsx';
+import { Button } from './ui.tsx';
 import { modelDisplayName } from '../../../packages/contracts/model-services.ts';
 import { useEffect, useState } from 'react';
 import { rpc } from './client.ts';
@@ -35,6 +37,9 @@ export function ModelChoice({
   backendKinds?: string[];
   disabled?: boolean;
 }) {
+  const [adding, setAdding] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<{id:string; message:string}>();
   const [catalog, setCatalog] = useState<any>();
   const [issue, setIssue] = useState('');
   const [pendingExecutor, selectExecutor] = useState<string>();
@@ -88,6 +93,9 @@ export function ModelChoice({
     inherit && (!hasInheritance || eligible.some((profile: any) => profile.id === inherited));
   const inheritedProfile = showInheritedModel ? profiles.find((profile: any) => profile.id === inherited) : undefined;
   const selected = profiles.find((profile: any) => profile.id === value);
+  const task = (data?.inference?.tasks ?? catalog?.tasks)?.find((row:any) => row.id === taskId);
+  const effective = value ? selected : inheritedProfile;
+  const service = catalog?.services?.find((row:any)=>row.id===effective?.connectionId);
   const selectedExecutor =
     pendingExecutor ??
     (selected && !selected.available
@@ -130,7 +138,7 @@ export function ModelChoice({
                 value={adapter.id}
                 disabled={!forExecutor(adapter.id).length}
               >
-                {t(adapter.label)}
+                {t(adapter.label)}{adapter.engine==='acp' && forExecutor(adapter.id).length?' · '+[...new Set(forExecutor(adapter.id).map((p:any)=>p.connectionName))].join(' / '):''}
               </option>
             ))}
             {selectedExecutor !== 'builtin' &&
@@ -171,6 +179,27 @@ export function ModelChoice({
           )}
         </select>
       </label>
+      {task?.inlineSetup && !disabled && <div className="stack">
+        {service?.destination && <code>{service.destination}</code>}
+        {task.inputs.includes('image') && <small>{t('截图仅发送到此处选定的服务。更换服务后需重新确认。')}</small>}
+        <div className="row wrap">
+          <Button secondary onClick={() => setAdding(!adding)}>{t(adding ? '取消添加' : '添加模型连接')}</Button>
+          {effective?.available && task.inputs.includes('image') && <Button secondary disabled={testing || !eligible.includes(effective)}
+            onClick={async () => {
+              const id = effective.id;
+              setTesting(true); setTest(undefined);
+              try {
+                const result = await rpc('profiles.testGeneration', {id});
+                setTest({id, message: result.image?.ok ? t('测试图识别正确') : result.image?.error || result.error || t('图像测试失败')});
+              } catch (error) { setTest({id, message: (error as Error).message}); }
+              finally { setTesting(false); }
+            }}>{t(testing ? '正在处理…' : '用示例图测试')}</Button>}
+        </div>
+        {test && test.id === effective?.id && <small role="status">{test.message}</small>}
+        {adding && <QuickModel services={catalog?.services?.filter((row:any)=>row.adapterId==='core.api')} vision={task.inputs.includes('image')} localRuntime={false} onReady={async id=>{
+          setCatalog(await rpc('inference.options')); onChange(id); setAdding(false);
+        }}/>}
+      </div>}
       {selected?.model && selected.name !== selected.model && <small>{t('模型 ID')} · {selected.model}</small>}
       {inherit && showInheritedModel && (data || catalog) && !value && !canInherit && !issue && (
         <small className="warning">{t('默认模型不可用于此任务，请指定兼容的模型。')}</small>

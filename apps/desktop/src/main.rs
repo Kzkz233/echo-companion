@@ -216,7 +216,7 @@ fn show_main(app: &tauri::AppHandle) -> Result<(), String> {
         "main",
         WebviewUrl::App("index.html".into()),
     )
-    .title("Echo")
+    .title("Echo Companion")
     .theme(None)
     .inner_size(1260., 840.)
     .min_inner_size(760., 580.)
@@ -475,7 +475,7 @@ fn main() {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
             TrayIconBuilder::new()
                 .icon(icon)
-                .tooltip("Echo")
+                .tooltip("Echo Companion")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => {

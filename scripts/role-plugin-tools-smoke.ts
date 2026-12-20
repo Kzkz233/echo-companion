@@ -44,7 +44,7 @@ try {
   await page.getByText('尚未配置允许的应用', { exact: true }).waitFor();
   await page.getByRole('searchbox', { name: '搜索插件或工具' }).fill('Browser Use');
   assert.equal(await page.locator('[data-permission]').count(), 2);
-  await grant('browser-use.read', '主会话').check();
+  await grant('browser-use.read', '伙伴').check();
   const popup = page.waitForEvent('popup');
   await page.getByRole('region', { name: '浏览器操作', exact: true }).getByRole('button', { name: '插件设置' }).click();
   const settings = await popup;
@@ -52,7 +52,7 @@ try {
   await origins.fill('https://fixture.example');
   await settings.getByRole('button', { name: '保存设置', exact: true }).click();
   await page.getByRole('region', { name: '浏览器操作', exact: true }).getByText('已配置', { exact: true }).waitFor();
-  assert(await grant('browser-use.read', '主会话').isChecked());
+  assert(await grant('browser-use.read', '伙伴').isChecked());
   await page.getByRole('searchbox', { name: '搜索插件或工具' }).fill('');
   await page.locator('details').filter({has:page.locator('[data-permission="computer-use.read"]')}).last().locator(':scope > summary').click();
   await grant('computer-use.read', '子任务').check();
@@ -75,10 +75,10 @@ try {
   await edit();
   for (const name of ['浏览器操作', 'Windows 桌面操作'])
     await page.getByRole('region',{name,exact:true}).locator('details > summary').click();
-  assert(await grant('browser-use.read', '主会话').isChecked());
+  assert(await grant('browser-use.read', '伙伴').isChecked());
   assert(!(await grant('browser-use.read', '子任务').isChecked()));
   assert(await grant('computer-use.read', '子任务').isChecked());
-  assert(!(await grant('computer-use.read', '主会话').isChecked()));
+  assert(!(await grant('computer-use.read', '伙伴').isChecked()));
   await call('settings.save', { pluginId: 'computer-use', value: { applications: 'relative.exe' } });
   const state = await call('system.bootstrap', {});
   assert.equal(state.plugins.find((p: any) => p.id === 'computer-use').toolSetup.missing.length, 1);

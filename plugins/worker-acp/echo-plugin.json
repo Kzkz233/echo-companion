@@ -1,0 +1,16 @@
+{
+  "id": "worker-acp",
+  "name": "ACP Worker",
+  "description": "Delegate to a trusted, separately installed ACP agent over standard input and output.",
+  "version": "0.23.0",
+  "dependencies": [],
+  "permissions": [
+    "inference.provide",
+    "inference.contribute"
+  ],
+  "settings": [],
+  "views": [],
+  "apiVersion": 1,
+  "package": "@echo/worker-acp",
+  "category": "Tasks and execution"
+}

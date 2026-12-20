@@ -2,6 +2,8 @@
 
 [Documentation](README.md) / Architecture and interfaces
 
+See [Orchestration and authorization](ORCHESTRATION.md) for the companion tool boundary, optional ACP worker and scoped query clients.
+
 ## Connections, models and task routes
 
 Echo separates three records.

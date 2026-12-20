@@ -8,10 +8,9 @@ export function PluginInferenceRoutes({ pluginId, data, act }: any) {
   const tasks = data.inference.tasks.filter(
     (task: any) =>
       task.scope !== 'character' &&
-      (task.owner === pluginId || (pluginId === 'semantic' && task.owner === 'embeddings')) &&
-      (task.id !== 'semantic.rerank' || data.pluginSettings.semantic?.rerankMethod === 'model') &&
-      (task.id !== 'semantic.rerank-language' ||
-        data.pluginSettings.semantic?.rerankMethod !== 'model'),
+      (task.settingsOwner ?? task.owner) === pluginId &&
+      (!task.visibleWhen || Boolean(task.visibleWhen.negate) !==
+        (data.pluginSettings[pluginId]?.[task.visibleWhen.key] === task.visibleWhen.value)),
   );
   const [routes, setRoutes] = useState<Record<string, string>>(data.routes ?? {});
   const savedRoutes = JSON.stringify(data.routes ?? {});

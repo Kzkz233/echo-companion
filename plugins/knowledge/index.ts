@@ -818,6 +818,7 @@ export class Knowledge {
         });
         registry.register({
           name: 'knowledge.search',
+          shortQuery: {topic:'knowledge',description:'在可访问的知识库中按 query 查找资料',arguments:({query})=>({query,limit:6})},
           description:
             '搜索资料。将结果的 id 传给 knowledge_read 可从命中位置阅读，也可传 documentId 和 vaultId 读取原文。',
           owner: 'knowledge',

@@ -2,6 +2,10 @@
 
 [文档](README.md) / 更新与恢复
 
+## 从 Echo Agent 升级
+
+从 0.23.0 开始，GitHub 仓库名改为 `echo-companion`。旧客户端可能无法识别新的下载地址。请从[发布页](https://github.com/Kzkz233/echo-companion/releases)下载对应的 `.echo-update` 文件，在原应用中手动导入并重启。原安装位置、数据目录和 `echo-agent` 命令继续有效。新版可从新仓库检查更新。
+
 ## 应用内更新
 
 1. 打开 **设置 → 运行维护 → 版本与更新**。
@@ -15,7 +19,7 @@
 
 | Release 文件 | 用途 |
 | --- | --- |
-| `Echo-Agent_<版本>_x64-setup.exe` | 首次安装或使用安装程序升级 |
+| `Echo-Companion_<版本>_x64-setup.exe` | 首次安装或使用安装程序升级 |
 | `Echo-<版本>-public-win-x64.echo-update` | 在已安装的 Echo 中导入更新 |
 | `Echo-<版本>-source.zip` | 对应该版本的项目源码 |
 | `SHA256SUMS.txt` | 下载文件的 SHA-256 校验值 |
@@ -25,7 +29,7 @@
 PowerShell 中可计算下载文件的校验值，与 `SHA256SUMS.txt` 对照。
 
 ```powershell
-Get-FileHash '.\Echo-Agent_0.21.1_x64-setup.exe' -Algorithm SHA256
+Get-FileHash '.\Echo-Companion_0.23.0_x64-setup.exe' -Algorithm SHA256
 ```
 
 ## 命令行更新

@@ -455,7 +455,7 @@ export class InferenceCatalog {
     return profile;
   }
   compatible(model: ModelProfile, task: InferenceTask) {
-    return this.supports(model, task, task.id === inferenceTasks.review);
+    return this.supports(model, task, task.execution === 'session');
   }
   /** One selection policy for saving routes, executing requests and projecting UI choices. */
   supports(
@@ -494,6 +494,7 @@ export class InferenceCatalog {
               : (adapter.reranking ?? []);
     return (
       (!adapter.workerOnly || allowWorker) &&
+      (!adapter.interactiveOnly || !('scope' in task)) &&
       !!declared?.enabled &&
       task.inputs.every((m) => declared.inputs.includes(m) && supported.includes(m))
     );
@@ -516,7 +517,7 @@ export class InferenceCatalog {
           .filter(
             (task) =>
               activeTasks.has(task.id) &&
-              this.matches(model, adapter, task, task.id === inferenceTasks.review),
+              this.matches(model, adapter, task, task.execution === 'session'),
           )
           .map((task) => task.id),
       };

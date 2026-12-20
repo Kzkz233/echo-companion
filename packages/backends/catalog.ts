@@ -76,11 +76,11 @@ export function registerInferenceAdapters(
         }).strict()
       : z
               .object({
-                ...(kind === 'codex' ? {} : common),
-                command: z.string().default(kind === 'codex' ? 'codex' : 'dsh'),
+                ...(kind === 'dsh' ? common : {}),
+                command: kind === 'acp' ? z.string().trim().min(1) : z.string().default(kind === 'codex' ? 'codex' : 'dsh'),
                 args: z
                   .array(z.string())
-                  .default(kind === 'codex' ? ['app-server'] : ['--profile', 'sdk']),
+                  .default(kind === 'codex' ? ['app-server'] : kind === 'dsh' ? ['--profile', 'sdk'] : []),
                 cwd: z.string().default(''),
                 ...(kind === 'dsh'
                   ? {
@@ -98,13 +98,13 @@ export function registerInferenceAdapters(
               })
               .strict();
     const fields: any[] = [
-      ...(kind === 'codex'
+      ...(!isApi && kind !== 'dsh'
         ? []
         : [
             { key: 'endpoint', label: 'API Base URL', type: 'text' },
             { key: 'apiKeyRef', label: '凭据引用', type: 'text' },
           ]),
-      ...(['codex', 'dsh'].includes(kind)
+      ...(!isApi
         ? [
             { key: 'command', label: '可执行程序', type: 'path', pathMode: 'file' },
             { key: 'args', label: '启动参数（每行一个）', type: 'string-list' },
@@ -140,10 +140,11 @@ export function registerInferenceAdapters(
             ? 'OpenAI-compatible API'
             : kind === 'codex'
               ? 'Codex App Server'
-              : 'DeepSeek Harness SDK',
+              : kind === 'dsh' ? 'DeepSeek Harness SDK' : 'ACP · stdio',
       family: ['api', 'pi'].includes(kind) ? 'api' : 'harness',
       mutableModelOptions: ['api', 'pi'].includes(kind) ? ['contextWindowTokens', 'maxTokensField'] : [],
-      workerOnly: ['codex', 'dsh'].includes(kind),
+      workerOnly: !isApi,
+      ...(kind==='acp' && {interactiveOnly:true}),
       sessionBackend: true,
       connectionSchema: z.toJSONSchema(connectionSchema),
       modelSchema: z.toJSONSchema(z.object(kind === 'codex' ? { contextWindowTokens: z.number().int().min(8000).max(2000000).optional() } :
@@ -157,8 +158,8 @@ export function registerInferenceAdapters(
       presets: [],
       generation: ['text', 'image'],
       embedding: kind === 'api' ? ['text'] : [],
-      generationProvider: providerId,
-      modelCatalogProvider: providerId,
+      ...(isApi && { generationProvider: providerId }),
+      ...(kind !== 'acp' && {modelCatalogProvider: providerId}),
       ...(isApi && { modelCatalogScope: 'connection' as const }),
       ...(kind === 'api' ? { embeddingProvider: 'core.api', reranking: ['text'] as const as any, rerankingProvider: 'core.api' } : {}),
     };
@@ -168,7 +169,7 @@ export function registerInferenceAdapters(
       descriptor.label,
       () => descriptor,
     );
-    caps.provide(
+    if(kind !== 'acp') caps.provide(
       'core.inference.models@1',
       descriptor.id,
       descriptor.label,
@@ -178,7 +179,7 @@ export function registerInferenceAdapters(
         return z.array(modelListingSchema).parse(await backend.listModels(profile));
       },
     );
-    caps.provide(
+    if (isApi) caps.provide(
       'core.inference.generate@1',
       descriptor.id,
       descriptor.label,

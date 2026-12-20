@@ -1,3 +1,5 @@
+import { clientAccess } from './query-clients.ts';
+import { lookupInput } from '../../packages/orchestration/coordinator.ts';
 import { listenBrowserHttp } from '../../packages/kernel/http-listener.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -20,6 +22,7 @@ export async function serve(
 ) {
   const token = options.token ?? randomBytes(32).toString('base64url');
   const harnessPrincipals = new Map<string, AgentPrincipal>();
+  const leases=new Map<string,import('../../packages/kernel/tool-access.ts').HarnessLease>();
   const principalTokens = new Map<string, string>();
   const authorized = (req: IncomingMessage, credential: string) => {
     const received = Buffer.from((req.headers.authorization ?? '').replace(/^Bearer /, ''));
@@ -71,7 +74,8 @@ export async function serve(
     const harnessPrincipal =
       url.pathname === '/mcp' ? harnessPrincipals.get(bearer) : undefined;
     const harness = Boolean(harnessPrincipal);
-    if (['/rpc', '/events', '/mcp', '/cli'].includes(url.pathname) && !authorized(req, token) && !harness) {
+    const client=url.pathname==='/mcp' ? clientAccess(app,bearer) : undefined;
+    if (['/rpc', '/events', '/mcp', '/cli'].includes(url.pathname) && !authorized(req, token) && !harness && !client) {
       res.writeHead(401).end();
       return;
     }
@@ -189,17 +193,23 @@ export async function serve(
             import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
           ]);
           const mcp = new McpServer({ name: 'echo', version });
+          const lease = leases.get(bearer);
           const caller = {
             kind: 'mcp' as const,
             permissions: echoToolPermissions(
               app.store,
-              !harness,
+              !harness || Boolean(lease),
               harnessPrincipal,
               app.plugins.characterPermissions(),
             ),
             ...(harnessPrincipal ?? {}),
           };
-          for (const op of app.registry.list(caller, true))
+          if(lease)caller.permissions=new Set([...caller.permissions].filter(p=>lease.readPermissions.includes(p)));
+          if(client) mcp.registerTool('echo_lookup',{
+            description:client.options.map(o=>o.topic+' · '+o.description).join('\n'),
+            inputSchema:lookupInput.extend({topic:z.enum(client.options.map(o=>o.topic))}),
+          },async value=>({content:[{type:'text',text:JSON.stringify(await client.run(value))}]}));
+          else for (const op of app.registry.list(caller, true))
             mcp.registerTool(
               op.name.replaceAll('.', '_'),
               { description: op.description, inputSchema: op.input as any },
@@ -207,7 +217,7 @@ export async function serve(
                 content: [
                   {
                     type: 'text' as const,
-                    text: JSON.stringify(await app.registry.call(op.name, input, caller)),
+                    text: JSON.stringify(await app.registry.call(op.name, input, caller,lease?.signal)),
                   },
                 ],
               }),
@@ -292,7 +302,14 @@ export async function serve(
     if (key) harnessPrincipals.delete(key);
     principalTokens.delete(conversationId);
   });
-  app.bindHarnessMcp((principal) => {
+  app.bindHarnessMcp((principal,lease) => {
+    if(lease) {
+      lease.signal.throwIfAborted();
+      const temporary=randomBytes(32).toString('base64url');
+      leases.set(temporary,lease);harnessPrincipals.set(temporary,principal);
+      lease.signal.addEventListener('abort',()=>{leases.delete(temporary);harnessPrincipals.delete(temporary)},{once:true});
+      return {url:'http://127.0.0.1:'+port+'/mcp',token:temporary};
+    }
     const previous = principalTokens.get(principal.conversationId);
     if (previous && harnessPrincipals.get(previous)?.personaId === principal.personaId)
       return { url: `http://127.0.0.1:${port}/mcp`, token: previous };

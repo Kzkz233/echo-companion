@@ -1,6 +1,6 @@
 # Echo 文档
 
-[项目首页](../README.md) · [下载](https://github.com/Kzkz233/echo-agent/releases/latest) · [更新日志](https://github.com/Kzkz233/echo-agent/releases)
+[项目首页](../README.md) · [下载](https://github.com/Kzkz233/echo-companion/releases/latest) · [更新日志](https://github.com/Kzkz233/echo-companion/releases)
 
 ## 开始使用
 

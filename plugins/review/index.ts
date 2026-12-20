@@ -1635,7 +1635,7 @@ export class Reviews {
         contributeSignal(ctx, 'review.due', '记忆整理条件满足', 'task');
         const { registry, dispose, capabilities } = ctx;
         contributeInferenceTask(ctx, {
-          id: inferenceTasks.review,
+          id: inferenceTasks.review, execution: 'session',
           label: '记忆整理',
           scope: 'character',
           operation: 'generate',
@@ -2201,7 +2201,7 @@ export class Reviews {
                 },
                 {
                   key: 'profileId',
-                  label: '整理执行器',
+                  label: '整理执行器', advanced: false,
                   kind: 'executor',
                   inferenceTask: inferenceTasks.review,
                   modelFallback: 'main',

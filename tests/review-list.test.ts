@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setup } from './helpers.ts';
+import { setup, conversation } from './helpers.ts';
 
 test('Review agents get paginated persona-scoped progress without frozen context or historical drafts', async t => {
   const app = await setup(t);
+  conversation(app,{kind:'worker',id:'fixture-work'});
   for (let index = 0; index < 25; index++) {
     app.store.put('review-jobs', 'job-' + index, { id: 'job-' + index,
       personaId: 'companion', state: 'paused', createdAt: new Date(100000 + index).toISOString(),

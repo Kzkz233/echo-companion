@@ -1,5 +1,6 @@
+import { statSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { readFile, writeFile, mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { invariant } from '../contracts/index.ts';
@@ -53,6 +54,13 @@ export class Secrets {
       sealed = 'aes:' + Buffer.concat([iv, cipher.getAuthTag(), bytes]).toString('base64');
     }
     await writeFile(join(this.root, reference + '.secret'), sealed, { mode: 0o600 });
+  }
+  identity(reference: string) {
+    if (!reference) return '';
+    if (reference.startsWith('env:')) return createHash('sha256').update(process.env[reference.slice(4)] ?? '').digest('hex');
+    invariant(/^[\w.-]{1,100}$/.test(reference), 'credential_name', '凭据引用无效。');
+    try { return statSync(join(this.root, reference + '.secret'), { bigint: true }).mtimeNs.toString(); }
+    catch (error:any) { if(error.code === 'ENOENT') return ''; throw error; }
   }
   async revision(reference: string) {
     if (!reference) return '';

@@ -16,7 +16,7 @@ import { t } from './i18n.ts';
 import { Button, PathInput, useConfirm, useUnsavedChanges, sameData, requestNavigation } from './ui.tsx';
 import { TaskField, TaskFieldGroups } from './automation-view.tsx';
 import { RolePluginTools, grantAction } from './role-plugin-tools.tsx';
-import { EchoToolSettings, PermissionSettings, SubtaskApprovalSettings } from './host-interactions.tsx';
+import { EchoToolSettings, SubtaskApprovalSettings } from './host-interactions.tsx';
 import { ReasoningSelect } from './reasoning-select.tsx';
 import { TaskModelPreview } from './task-model-details.tsx';
 import { ModelChoice } from './model-choice.tsx';
@@ -125,15 +125,16 @@ export function CharacterWizard({
           } },
           profileId: data.profiles.find((p: any) => p.available && p.eligibility?.conversation)?.id,
           features: value.features
-            .filter((f: any) => ['memory', 'avatar'].includes(f.id))
+            .filter((f: any) => ['memory', 'avatar', 'delegation'].includes(f.id))
             .map((f: any) => f.id),
-          configurations: Object.fromEntries(value.features.map((f: any) => [f.id, f.value])),
+          configurations: Object.fromEntries(value.features.map((f: any) => [f.id, f.id==='delegation'?{...f.value,toolPermissions:['memory.read','knowledge.read'].filter(p=>data.mcpPermissionCatalog?.some((row:any)=>row.permission===p))}:f.value])),
           independentToolGrants: true,
+          permissions:{pi:{tools:'none',echoTools:'ask'}},
           toolPermissions: (data.mcpPermissionCatalog ?? [])
             .filter(
               (row: any) =>
                 row.scope === 'character' &&
-                defaultEchoReadPermissions.includes(row.permission),
+                [...defaultEchoReadPermissions,'delegation.read','delegation.write'].includes(row.permission),
             )
             .map((row: any) => row.permission),
         },
@@ -446,26 +447,12 @@ export function CharacterWizard({
         <small>{t('保留比例按有效上下文上限计算，完整聊天记录保留。')}</small>
       </details>
       <EchoToolSettings permissions={draft.permissions} onSave={(permissions) => change({ permissions })} />
-      {model && (
-        <details className="setup-capability">
-          <summary>{t('工作目录与文件权限')}</summary>
-          <RoleWorkspaces personaId={draft.persona.id} permissions={draft.permissions}
-            workers={canDelegate ? (delegation?.workspaces as { path: string; write: boolean }[] | undefined) ?? [] : undefined}
-            onChange={(permissions, roots) => change({
-              permissions,
-              ...(roots === undefined ? {} : { configurations: {
-                ...draft.configurations, delegation: { ...delegation, workspaces: roots },
-              } }),
-            })} />
-          <PermissionSettings
-            value={draft.permissions}
-            backend={model}
-            disabled={false}
-            managedWorkspace
-            onSave={(value) => change({ permissions: value })}
-          />
-        </details>
-      )}
+      {canDelegate && <details className="setup-capability">
+        <summary>{t('工作目录与文件权限')}</summary>
+        <RoleWorkspaces personaId={draft.persona.id}
+          workers={(delegation?.workspaces as {path:string;write:boolean}[] | undefined) ?? []}
+          onChange={roots=>changeConfig('delegation','workspaces',roots)} />
+      </details>}
       {canDelegate && <details className="setup-capability">
         <summary>{t('子任务权限')}</summary>
         <div className="form-grid">
@@ -524,7 +511,7 @@ export function CharacterWizard({
       </div>
       {packages && <p>{packages.draft.persona.name}</p>}
       <p className="muted role-feature-scope-note">
-        {t('选择此伙伴使用的功能。插件安装与启停在应用设置中管理。')}
+        {t('主会话负责交流、任务安排和偏好管理。文件、终端及业务操作由获授权的子任务执行。快捷查询需要伙伴与子任务同时授权。')}
       </p>
       {!personaId && savedDrafts.length > 0 && (
         <label className="field">

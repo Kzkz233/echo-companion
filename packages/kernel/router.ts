@@ -1,3 +1,4 @@
+import { Executors } from "../orchestration/executors.ts";
 import { deliveryIdentity, replySubmission, type DeliveryPlan, type ReplySubmission } from '../contracts/delivery.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { Interactions } from './interactions.ts';
@@ -69,11 +70,9 @@ export class Router {
   readonly execution: ExecutionLedger;
   readonly attachments: Attachments;
   readonly backends = new Map<string, Backend>();
-  private conversationRuntimes = new WeakMap<Backend, Backend>();
-  private inferenceTransports = new WeakMap<Backend, Backend>();
+  readonly executors = new Executors(this.backends);
   useConversationRuntime(provider: Backend, runtime: Backend) {
-    this.conversationRuntimes.set(provider, runtime);
-    this.inferenceTransports.set(runtime, provider);
+    this.executors.bind(provider, runtime);
   }
   executionBackend(profile: Profile, conversationId?: string): Backend {
     const backend = this.backend(profile);
@@ -90,7 +89,7 @@ export class Router {
       'worker_only',
       '此外部执行器仅用于子任务，请在伙伴配置中选择语言模型。',
     );
-    return this.conversationRuntimes.get(backend) ?? backend;
+    return this.executors.session(backend);
   }
   private contextController = new AbortController();
   private locks = new Set<string>();
@@ -306,6 +305,7 @@ export class Router {
         return {
           ...model,
           kind: profile.kind,
+          ...(model.generation.enabled && { executor: this.executors.describe(profile, this.backend(profile)) }),
           adapterId: profile.adapterId,
           ...(profile.kind === 'dsh'
             ? { dshSdkMode: profile.args.includes('sdk-minimal') ? 'minimal' : 'full' }
@@ -822,7 +822,7 @@ export class Router {
       override,
       signal,
     );
-    const review = task === inferenceTasks.review;
+    const useSession = this.inference.task(task)?.execution === 'session';
     // Thinking effort and output length are independent. Inherit the saved model
     // budget unless this task explicitly overrides it; never silently shrink a
     // non-thinking Review to 8K or enlarge an intentional user limit.
@@ -847,7 +847,7 @@ export class Router {
       profile.maxOutputTokens = maxOutputTokens;
     }
     invariant(
-      review || !this.inference.adapter(profile.adapterId!).workerOnly,
+      useSession || !this.inference.adapter(profile.adapterId!).workerOnly,
       'worker_only',
       '此辅助推理任务需要 API 模型；外部宿主仅用于 Worker。',
     );
@@ -873,12 +873,11 @@ export class Router {
       'vision_unsupported',
       '此后端尚未声明支持图像。',
     );
-    // Review is an agent task: Pi by default, or a separately configured host
-    // Worker. Plain API transport remains available for observation and recall.
+    // The consuming plugin declares session or inference semantics.
     const provider = this.backend(profile);
-    const backend = review
+    const backend = useSession
       ? this.executionBackend(profile)
-      : (this.inferenceTransports.get(provider) ?? provider);
+      : this.executors.inference(provider);
     const result = await backend.generate({
       profile,
       messages,

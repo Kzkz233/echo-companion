@@ -468,7 +468,7 @@ export class SemanticSearch {
         contributeInferenceTask(
           { capabilities },
           {
-            id: inferenceTasks.rerank,
+            id: inferenceTasks.rerank, visibleWhen: { key: 'rerankMethod', value: 'model' },
             label: '结果重排模型',
             scope: 'shared',
             operation: 'rerank',
@@ -478,7 +478,7 @@ export class SemanticSearch {
         contributeInferenceTask(
           { capabilities },
           {
-            id: inferenceTasks.rerankLanguage,
+            id: inferenceTasks.rerankLanguage, visibleWhen: { key: 'rerankMethod', value: 'model', negate: true },
             label: '语言模型重排',
             scope: 'shared',
             operation: 'generate',

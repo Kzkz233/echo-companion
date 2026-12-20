@@ -97,7 +97,7 @@ export class PiBackend implements Backend {
               description: operation.description,
               access: operation.permission.endsWith('.read') ? 'read' : 'write',
             }))),
-      ...(request.toolPolicy === 'none' ? [] : availablePiTools(request.permissions)),
+      ...(request.toolPolicy === 'none' || this.registry.isCoordinator(caller) ? [] : availablePiTools(request.permissions)),
     ];
   }
   async generate(request: GenerateRequest): Promise<GenerateResult> {
@@ -165,7 +165,10 @@ export class PiBackend implements Backend {
       description: op.description,
       parameters: op.toolInputSchema ?? z.toJSONSchema(op.input, { io: 'input' }),
       execute: async (id: string, args: unknown, signal: AbortSignal) => {
-        try { op.input.parse(args); }
+        try {
+          if (request.principal && !this.toolPermissions(request.principal).has(op.permission))
+            throw new EchoError('permission_denied','伙伴的权限已变更。');
+          op.input.parse(args); }
         catch (error) { definiteToolFailures.add(id); throw error; }
         try {
           return { content: [{ type: 'text', text: JSON.stringify(await this.registry.call(op.name, args, caller, signal)) }] };
@@ -213,7 +216,7 @@ export class PiBackend implements Backend {
           return { content: [{ type: 'text', text: '{"silent":true}' }] };
         },
       });
-    const native = this.dataRoot
+    const native = this.dataRoot && !this.registry.isCoordinator(caller)
       ? await nativePiTools(request, this.dataRoot)
       : { tools: [], validate: async (_name: string, _args: any) => {} };
     tools.push(...native.tools);

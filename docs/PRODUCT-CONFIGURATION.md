@@ -1,6 +1,6 @@
-# Echo Agent configuration
+# Echo Companion configuration
 
-Echo Agent owns canonical conversations, context assembly, authorization, execution receipts,
+Echo Companion owns canonical conversations, context assembly, authorization, execution receipts,
 and task scheduling. Pi is the built-in conversation execution engine, not a user-selectable
 model provider. The application remains extensible through its existing operation and capability
 registries, lifecycle scopes, and plugin dependency graph.
@@ -91,7 +91,7 @@ Disabling a companion capability suspends its tasks while retaining their parame
 enabled intent. Re-enabling restores that intent. Explicitly removing a task remains a separate
 operation. Editing other companion fields while a plugin is absent retains its companion association,
 task IDs, and inactive settings. Native application paths, companion IDs, and persisted messages are
-independent of the Echo Agent display name.
+independent of the Echo Companion display name.
 
 ## First use and existing installations
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { setup, temporary } from './helpers.ts';
+import { conversation, setup, temporary } from './helpers.ts';
 import { packPlugin } from '../packages/kernel/plugin-package.ts';
 import { internal } from '../packages/kernel/registry.ts';
 import { allowedWebsite } from '../plugins/browser-use/index.ts';
@@ -119,7 +119,8 @@ test('desktop control snapshots are single-use, scoped to a conversation, and cl
   app.plugins.plugins.set('computer-use',computerPlugin(app.store,'','',()=>({call:async(method)=>{calls.push(method);return method==='desktop.inspect'?{controls:[{index:0,name:'Example'}]}:{completed:true};},close:async()=>{calls.push('close');}})));
   app.store.set('computer-use.config',{applications:String.raw`C:\Apps\Reader.exe`});
   await app.plugins.enable('computer-use');
-  const c={kind:'mcp' as const,conversationId:'a',permissions:new Set(['computer-use.read','computer-use.interact'])};
+  for(const id of ['a','b'])conversation(app,{id,kind:'worker'});
+  const c={kind:'mcp' as const,personaId:'companion',conversationId:'a',permissions:new Set(['computer-use.read','computer-use.interact'])};
   const view=await app.registry.call('computer-use.inspect',{},c) as any;
   const cmd={action:'invoke',snapshot:view.snapshot,index:0};
   await assert.rejects(app.registry.call('computer-use.act',cmd,{...c,conversationId:'b'}));
@@ -144,8 +145,10 @@ test('browser and desktop scopes reject unrelated origins and paths before start
   ]);
   const app = await setup(t);
   for (const id of ['browser-use', 'computer-use']) await app.plugins.enable(id);
+  conversation(app,{id:'fixture',kind:'worker'});
   const caller = {
     kind: 'mcp' as const,
+    personaId:'companion',
     permissions: new Set(['browser-use.read', 'computer-use.read']),
     conversationId: 'fixture',
   };

@@ -51,7 +51,7 @@ test('public updates only accept a newer stable release and an exact repository 
   const asset = {
     name: 'Echo-1.3.0-public-win-x64.echo-update',
     browser_download_url:
-      'https://github.com/Kzkz233/echo-agent/releases/download/v1.3.0/Echo-1.3.0-public-win-x64.echo-update',
+      'https://github.com/Kzkz233/echo-companion/releases/download/v1.3.0/Echo-1.3.0-public-win-x64.echo-update',
     digest: 'sha256:' + 'a'.repeat(64),
     size: 100,
   };

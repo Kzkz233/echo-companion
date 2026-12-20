@@ -571,7 +571,7 @@ class ObservationTask {
           visibility: f.visibility,
         })),
       };
-      const model = image ? this.owner.router.taskModel(inferenceTasks.vision, config.personaId, config.visionProfileId) : undefined;
+      const model = image ? this.owner.visionModel(config) : undefined;
       const result = image && model
         ? await (this.owner.work(config)
           ? this.owner.router.workSessions.infer({
@@ -763,7 +763,30 @@ export class Observations {
     readonly nativePath: string,
     readonly materials: MaterialSources,
     readonly triggerActions: TriggerActions,
+    private readonly credentialIdentity: (ref:string)=>string = ()=>'',
   ) {}
+  private destination(profile: ReturnType<Router['profile']>) {
+    return createHash('sha256').update(JSON.stringify([profile.adapterId,profile.connectionId,
+      profile.endpoint,profile.apiKeyRef,this.credentialIdentity(profile.apiKeyRef)])).digest('hex');
+  }
+  pinExistingDestinations() {
+    if (this.store.get('observation.destinations.migrated', false)) return;
+    for (const config of this.configurations().filter(c=>c.enabled)) {
+      const key = 'observation.destination.' + config.id;
+      if (this.store.get(key,'')) continue;
+      try {
+        const {profile} = this.router.taskModel(inferenceTasks.vision,config.personaId,config.visionProfileId);
+        this.store.set(key, this.destination(profile));
+      } catch { /* Unresolved legacy bindings require confirmation before capture. */ }
+    }
+    this.store.set('observation.destinations.migrated', true);
+  }
+  visionModel(config: ObservationConfig) {
+    const model = this.router.taskModel(inferenceTasks.vision,config.personaId,config.visionProfileId);
+    invariant(!config.enabled || this.store.get('observation.destination.' + config.id,'') === this.destination(model.profile),
+      'observation_destination_changed','截图接收服务或凭据已变更，已暂停发送。请在观察任务中核对视觉模型并重新保存。');
+    return model;
+  }
   work(config: ObservationConfig) {
     if (this.store.conversation(config.conversationId)?.personaId !== config.personaId) return;
     return this.router.workSessions.register({
@@ -912,9 +935,9 @@ export class Observations {
       this.store.set(defaultsKey, true);
     });
   }
-  configure(config: ObservationConfig) {
+  configure(config: ObservationConfig, confirmDestination = true) {
     config = normalizeObservationConfig(config);
-    if (config.enabled) this.router.taskModel(inferenceTasks.vision, config.personaId, config.visionProfileId);
+    const destination = config.enabled ? this.destination(this.router.taskModel(inferenceTasks.vision, config.personaId, config.visionProfileId).profile) : '';
     invariant(
       this.store.document('personas', config.personaId),
       'persona_missing',
@@ -950,6 +973,7 @@ export class Observations {
       JSON.stringify(old.allowlist) !== JSON.stringify(config.allowlist)
     )
       task.resetContext();
+    if (confirmDestination) this.store.set('observation.destination.' + config.id, destination);
     this.store.set(
       'observation.tasks',
       old ? current.map((v) => (v.id === config.id ? config : v)) : [...current, config],
@@ -1191,8 +1215,8 @@ export class Observations {
         });
         contributeSignal(ctx, 'observation.interesting', '实时观察线索', 'conversation', { messageSource:'observation' });
         contributeAutomation({ capabilities }, 'observation.tasks', '实时观察', {
-          save: (id, settings) =>
-            this.configure(observationConfigSchema.parse({ ...settings, id })),
+          save: (id, settings, actor) =>
+            this.configure(observationConfigSchema.parse({ ...settings, id }), !actor),
           remove: (id) => this.remove(id),
           describe: async () => ({
             scope: 'character',
@@ -1252,7 +1276,7 @@ export class Observations {
               },
               { key: 'showCaptureBorder', advanced: true, label: '显示采集边框', kind: 'boolean',
                 description: '默认通过 Windows 授权隐藏边框；系统不允许时，可开启边框继续观察。' },
-              { key: 'visionProfileId', label: '视觉模型', kind: 'model', inferenceTask: inferenceTasks.vision, modelFallback: 'main' },
+              { key: 'visionProfileId', advanced: false, label: '视觉模型', kind: 'model', inferenceTask: inferenceTasks.vision, modelFallback: 'main' },
               { key: 'observationPrompt', advanced: true, label: '观察提示词', kind: 'textarea' },
               { key: 'interactionPrompt', advanced: true, label: '汇报要求', kind: 'textarea', when: { key: 'report', value: true } },
               {
@@ -1311,7 +1335,7 @@ export class Observations {
         contributeInferenceTask(
           { capabilities },
           {
-            id: inferenceTasks.vision,
+            id: inferenceTasks.vision, inlineSetup: true,
             label: '视觉观察',
             scope: 'character',
             operation: 'generate',

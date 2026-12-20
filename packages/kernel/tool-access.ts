@@ -6,7 +6,8 @@ import type { WorkAuthority } from '../contracts/work.ts';
 import { conversationPermissions, defaultEchoReadPermissions } from '../contracts/interaction.ts';
 
 export type HarnessMcp = { url: string; token: string };
-export type HarnessMcpProvider = (principal: AgentPrincipal) => HarnessMcp;
+export type HarnessLease={signal:AbortSignal;readPermissions:readonly string[]};
+export type HarnessMcpProvider = (principal: AgentPrincipal, lease?: HarnessLease) => HarnessMcp;
 export const harnessMcpTokenEnv = 'ECHO_HARNESS_MCP_TOKEN';
 
 export const defaultPermissions = defaultEchoReadPermissions;

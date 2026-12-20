@@ -137,7 +137,7 @@ export class AgentAutomations {
           projectDirectory: execution.projectDirectory, readRoots: execution.workspaces.filter(root => !root.write).map(root => root.path),
           writeRoots: execution.workspaces.filter(root => root.write).map(root => root.path),
           codex: { sandbox: execution.write ? 'workspace-write' : 'read-only', approvals: execution.approvals },
-          dsh: { approvals: execution.approvals }, pi: { tools: execution.approvals === 'ask' ? 'ask' : 'read',
+          acp: { approvals: execution.approvals }, dsh: { approvals: execution.approvals }, pi: { tools: execution.approvals === 'ask' ? 'ask' : 'read',
             echoTools: execution.approvals === 'ask' ? 'ask' : 'read', projectWrite: execution.write,
             terminal: execution.terminal, fullAccess: execution.fullAccess } }),
       });

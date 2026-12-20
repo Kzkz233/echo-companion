@@ -609,6 +609,7 @@ export class Memories {
             output: z.any(),
             owner: 'memory',
             permission,
+            ...(name==='memory.recall'?{shortQuery:{topic:'memory',description:'按 query 查找本伙伴的记忆',arguments:({query},identity)=>({...identity,text:query})}}:{}),
             mcp,
             run,
           });

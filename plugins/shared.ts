@@ -8,6 +8,7 @@ export function operations(ctx: PluginContext, owner: string) {
     permission: string,
     run: (v: any, signal: AbortSignal, caller: Caller) => unknown | Promise<unknown>,
     mcp = true,
+    shortQuery?: import('../packages/orchestration/coordinator.ts').ShortQuery,
   ) =>
     ctx.registry.register({
       name: owner + '.' + name,
@@ -16,7 +17,7 @@ export function operations(ctx: PluginContext, owner: string) {
       input,
       output: z.unknown(),
       permission,
-      mcp,
+      mcp, shortQuery,
       run: (v, c, s) => run(v, s, c),
     });
 }

@@ -221,6 +221,7 @@ function BackendServices({
       id: crypto.randomUUID(),
       name: t('新的模型'),
       connectionId: c?.id ?? 'unselected',
+      ...(a?.engine==='acp' ? {model:'default'} : {}),
       generation: {
         enabled: purpose === 'generation' && (a ? !!a.generation.length : true),
         inputs: ['text'],
@@ -546,7 +547,7 @@ function BackendServices({
                     )}
                     {mode === 'harness' &&
                       adapter.connectionFields.some((f) => f.key === 'command') && (
-                        <details className="advanced-settings">
+                        <details className="advanced-settings" open={adapter.engine==='acp' || undefined}>
                           <summary>{t('高级启动设置')}</summary>
                           <Fields
                             fields={adapter.connectionFields.filter((f) =>

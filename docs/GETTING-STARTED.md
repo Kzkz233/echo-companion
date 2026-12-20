@@ -4,13 +4,13 @@
 
 ## 安装
 
-下载最新 Release 中的 `Echo-Agent_<版本>_x64-setup.exe`，运行安装程序。当前安装包面向 Windows x64，包含桌面应用、后台运行时和命令行工具。WebView2 缺失时，安装程序会联网补齐。
+下载最新 Release 中的 `Echo-Companion_<版本>_x64-setup.exe`，运行安装程序。当前安装包面向 Windows x64，包含桌面应用、后台运行时和命令行工具。WebView2 缺失时，安装程序会联网补齐。
 
-[下载 Windows 安装包](https://github.com/Kzkz233/echo-agent/releases/latest)
+[下载 Windows 安装包](https://github.com/Kzkz233/echo-companion/releases/latest)
 
 ## 连接模型
 
-1. 打开 **设置 → 模型服务**，添加服务。
+1. 打开 **设置 → 服务连接 → 模型服务**，添加服务。
 2. 选择对应接口，填写服务地址和 API Key，或配置已有的本地模型服务。
 3. 测试连接，获取模型列表，保存要使用的模型。
 

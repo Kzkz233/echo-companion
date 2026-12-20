@@ -291,7 +291,8 @@ test('partial batches expire while unauthorized and restart without stale images
   t.mock.method(app.observations,'sample',async(work:(native:StdioRpc)=>Promise<void>)=>work({call:async(method:string)=>method==='probe'
     ? {allowed,reason:allowed?'':'No authorized content',signature,proof:'fixture',sources:[{source:'fixture',title:'Frame '+now,ruleId:'fixture'}]}
     : {allowed:true,jpeg:jpeg.toString('base64'),timestamp:new Date(now).toISOString()}} as unknown as StdioRpc));
-  app.store.set('observation.tasks',[observationConfigSchema.parse({enabled:true,frameCount:4,batchTimeoutSeconds:30,maxStillSeconds:3600})]);
+  t.mock.method(app.observations,'syncSampler' as any,()=>{});
+  app.observations.configure(observationConfigSchema.parse({enabled:true,frameCount:4,batchTimeoutSeconds:30,maxStillSeconds:3600,allowlist:[{id:'fixture',type:'process',value:'fixture.exe'}]}));
   const task=(app.observations as any).task('default');task.start();
   const tick=async(seconds:number)=>{now=base+seconds*1000;await task.tick(now);};
   await tick(0);await tick(5);assert.equal(task.status().bufferedFrames,2);

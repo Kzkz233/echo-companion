@@ -82,9 +82,9 @@ export function RolePluginTools({ catalog, plugins, main, workers, onMain, onWor
                   onClick={() => configure(p.id)}>{t('插件设置')}</button>}
               </div>
             ))}
-            {group.rows.length > 0 && <small>{[...new Set(group.rows.filter(r => main.includes(r.permission)).map(r => r.external ? r.external.tool : grantAction(r.permission)))].join(' · ') || t('主会话尚未授权')}</small>}
+            {group.rows.length > 0 && <small>{[...new Set(group.rows.filter(r => main.includes(r.permission)).map(r => r.external ? r.external.tool : grantAction(r.permission)))].join(' · ') || t('伙伴尚未授权')}</small>}
             {group.rows.length > 0 && <details key={filter ? 'search' : 'browse'} open={filter ? true : undefined}>
-              <summary>{t('工具授权')} · {t('主会话')} {group.rows.filter(row => main.includes(row.permission)).length}/{group.rows.length}
+              <summary>{t('工具授权')} · {t('伙伴')} {group.rows.filter(row => main.includes(row.permission)).length}/{group.rows.length}
                 {workers && <> · {t('子任务')} {group.rows.filter(row => !row.mainOnly && workers.includes(row.permission)).length}/{group.rows.filter(row=>!row.mainOnly).length}</>}
               </summary>
             {group.rows.map((row) => {
@@ -98,7 +98,7 @@ export function RolePluginTools({ catalog, plugins, main, workers, onMain, onWor
                   <label className="inline-toggle">
                     <input type="checkbox" checked={main.includes(row.permission)}
                       onChange={(e) => onMain(toggle(main, row.permission, e.target.checked))} />
-                    {t('主会话')}
+                    {t('伙伴')}
                   </label>
                   {workers && !row.mainOnly && <label className="inline-toggle">
                     <input type="checkbox" checked={workers.includes(row.permission)}

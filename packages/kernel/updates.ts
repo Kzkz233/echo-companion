@@ -32,7 +32,7 @@ export async function waitForUpdateHelper(transaction: string, helper: ChildProc
   throw Error('等待更新助手启动超时。');
 }
 
-const repository = 'Kzkz233/echo-agent';
+const repository = 'Kzkz233/echo-companion';
 type Release = {
   version: string;
   url: string;
@@ -173,7 +173,7 @@ export class Updates {
       const response = await fetch(`https://api.github.com/repos/${repository}/releases/latest`, {
         headers: {
           Accept: 'application/vnd.github+json',
-          'User-Agent': 'Echo-Agent-Updates',
+          'User-Agent': 'Echo-Companion-Updates',
           'X-GitHub-Api-Version': '2026-03-10',
         },
         signal: AbortSignal.timeout(15000),

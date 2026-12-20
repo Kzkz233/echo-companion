@@ -75,12 +75,15 @@ async function fixture(t: TestContext, protocol: string, next: (body: any, step:
   t.after(() => { if (serverError) throw serverError; });
   const open = async () => {
     app = await Application.create({ runtime, project, plugins: [] });
-    app.registry.register({ name: 'fixture.read', owner: 'core', description: 'Synthetic plugin tool',
+    // Model a permitted orchestration call on the main conversation, keeping the actual registry policy.
+    const status=app.registry.list({kind:'internal',permissions:new Set(['*'])},true).find(op=>op.name==='delegation.status')!;
+    assert(status);
+    Object.assign(status,{ description: 'Synthetic status tool',
       permission: 'fixture.read', mcp: true, input: z.object({ part: z.number().optional() }), output: z.string(),
-      run: ({ part }) => {
+      run: ({ part }:{part?:number}) => {
         reads++;
         committedBeforeExecution = app.store.modelMessages(chat.id).some(message =>
-          (message.meta.native as any)?.content.some((part: any) => part.type === 'toolCall' && part.name === 'fixture_read'));
+          (message.meta.native as any)?.content.some((part: any) => part.type === 'toolCall' && part.name === 'delegation_status'));
         return readOutput(part);
       } });
     app.router.backends.set('pi', new PiBackend(app.registry, async () => undefined, () => new Set(['fixture.read'])));
@@ -104,7 +107,7 @@ for (const protocol of generationProtocol.options) test(protocol + ' restores al
       assert.deepEqual([...history.calls].sort(), [...history.results].sort());
       assert(history.calls.includes('call_1'));
     }
-    return answer(protocol, step, step === 1 ? 'fixture_read' : 'echo_respond', step === 1 ? { part: 1 }
+    return answer(protocol, step, step === 1 ? 'delegation_status' : 'echo_respond', step === 1 ? { part: 1 }
       : { targetId: 'core.chat', phase: 'final', messages: ['Synthetic answer without the evidence.'] });
   });
   const send = async (id: string) => {
@@ -158,7 +161,7 @@ for (const mode of ['between runs', 'during execution']) test('automatic compact
   const protocol = 'openai-completions';
   let steps = 0, summaries = 0;
   const f = await fixture(t, protocol, (body, request) => {
-    if (!(body.tools ?? []).some((tool: any) => tool.function.name === 'fixture_read')) {
+    if (!(body.tools ?? []).some((tool: any) => tool.function.name === 'delegation_status')) {
       summaries++;
       return answer(protocol, request, undefined, {}, 'SUMMARY: older material was read; preserve the task and use the latest confirmed evidence.');
     }
@@ -171,7 +174,7 @@ for (const mode of ['between runs', 'during execution']) test('automatic compact
       assert(JSON.stringify(body.messages).includes('EVIDENCE_SENTINEL_7429'));
       assert(history.calls.length > 0, 'Recent native calls must survive alongside the summary');
     }
-    return answer(protocol, request, steps <= 2 ? 'fixture_read' : 'echo_respond', steps <= 2 ? { part: steps }
+    return answer(protocol, request, steps <= 2 ? 'delegation_status' : 'echo_respond', steps <= 2 ? { part: steps }
       : { targetId: 'core.chat', phase: 'final', messages: ['Synthetic final reply.'] });
   }, { contextChars: 80000, maxOutputTokens: 512 }, part => part === 1 ? 'old material '.repeat(1200) : 'EVIDENCE_SENTINEL_7429');
   const policy = { triggerTokens: 3000, keepRecentPercent: 20 };
@@ -201,8 +204,8 @@ test('Pi child work sessions keep native history while task authority and availa
   const protocol = 'openai-completions';
   const f = await fixture(t, protocol, (body, step) => {
     if (step > 1) assert(JSON.stringify(body.messages).includes('EVIDENCE_SENTINEL_7429'));
-    if (step === 3) assert(!body.tools.some((tool: any) => tool.function.name === 'fixture_read'));
-    return step === 1 ? answer(protocol, step, 'fixture_read') : answer(protocol, step, undefined, {}, 'Task finished');
+    if (step === 3) assert(!body.tools.some((tool: any) => tool.function.name === 'delegation_status'));
+    return step === 1 ? answer(protocol, step, 'delegation_status') : answer(protocol, step, undefined, {}, 'Task finished');
   });
   const work = f.app.router.workSessions.register({ id: 'synthetic-review', title: 'Synthetic Review worker',
     personaId: f.chat.personaId, parentConversationId: f.chat.id,
@@ -222,7 +225,7 @@ function assistant(id: string): TranscriptMessage {
   return { role: 'assistant', api: 'openai-completions', provider: 'fixture', model: 'fixture', timestamp: 1,
     stopReason: 'toolUse', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-    content: [{ type: 'toolCall', id, name: 'fixture_read', arguments: { part: 1 } }] };
+    content: [{ type: 'toolCall', id, name: 'delegation_status', arguments: { part: 1 } }] };
 }
 test('Responses resumes after a persisted partial tool call without emitting an unmatched output', async t => {
   const f = await fixture(t, 'openai-responses', (body, step) => {
@@ -240,7 +243,7 @@ test('Responses resumes after a persisted partial tool call without emitting an 
     provider: 'echo-previous', model: 'previous' } as TranscriptMessage;
   store.appendTranscript(f.chat.id, 'confirmed', confirmed);
   store.appendTranscript(f.chat.id, 'confirmed', { role: 'toolResult', toolCallId: 'confirmed_call|fc_confirmed',
-    toolName: 'fixture_read', isError: false, timestamp: 2, content: [{ type: 'text', text: 'Confirmed read' }] });
+    toolName: 'delegation_status', isError: false, timestamp: 2, content: [{ type: 'text', text: 'Confirmed read' }] });
   const partial = assistant('partial_call|item_partial');
   assert.equal(partial.role, 'assistant');
   store.appendTranscript(f.chat.id, 'partial', { ...partial, stopReason: 'error',
@@ -271,14 +274,14 @@ test('interrupted tool outcomes remain unknown and paired; raw media is not arch
   assert.equal(store.db.prepare('SELECT count(*) AS n FROM session_entries WHERE data IS NOT NULL').get()!.n, 1,
     'The model projection does not fabricate a durable execution result');
   store.appendTranscript(c.id, 'image', assistant('image-call'));
-  store.appendTranscript(c.id, 'image', { role: 'toolResult', toolCallId: 'image-call', toolName: 'fixture_read', isError: false,
+  store.appendTranscript(c.id, 'image', { role: 'toolResult', toolCallId: 'image-call', toolName: 'delegation_status', isError: false,
     timestamp: 2, content: [{ type: 'image', data: 'PRIVATE_SCREENSHOT_BYTES', mimeType: 'image/png' }] });
   assert(!JSON.stringify(store.db.prepare('SELECT data FROM session_entries').all()).includes('PRIVATE_SCREENSHOT_BYTES'));
   assert.match(JSON.stringify(store.modelMessages(c.id)), /transient/);
   store.appendTranscript(c.id, 'interleaved', assistant('interleaved-call'));
   store.append(c.id, 'user', 'human', 'Input accepted while a tool is running');
   store.appendTranscript(c.id, 'interleaved', { role: 'toolResult', toolCallId: 'interleaved-call',
-    toolName: 'fixture_read', isError: false, timestamp: 3, content: [{ type: 'text', text: 'Confirmed result' }] });
+    toolName: 'delegation_status', isError: false, timestamp: 3, content: [{ type: 'text', text: 'Confirmed result' }] });
   const lastGroup = historyGroups(store.modelMessages(c.id)).at(-1)!;
   assert.equal(lastGroup.length, 3);
   assert.equal((lastGroup[1].meta.native as any).role, 'toolResult');
@@ -314,7 +317,7 @@ test('native history retains tool evidence beyond the diagnostic log truncation 
   const protocol = 'openai-completions';
   const f = await fixture(t, protocol, (body, step) => {
     if (step > 1) assert(JSON.stringify(body.messages).includes('BEGIN_EVIDENCE'));
-    return answer(protocol, step, step === 1 ? 'fixture_read' : 'echo_respond', step === 1 ? {}
+    return answer(protocol, step, step === 1 ? 'delegation_status' : 'echo_respond', step === 1 ? {}
       : { targetId: 'core.chat', phase: 'final', messages: ['Synthetic reply'] });
   }, {}, () => 'BEGIN_EVIDENCE' + 'x'.repeat(70000) + 'END_EVIDENCE');
   const first = await f.app.router.send({ conversationId: f.chat.id, requestId: 'large-result', text: 'Read the fixture' });

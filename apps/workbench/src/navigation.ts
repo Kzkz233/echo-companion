@@ -88,10 +88,10 @@ export const sections: Section[] = [
   },
   {
     id: 'connections',
-    text: '模型服务',
+    text: '服务连接',
     icon: 'backends',
     group: '配置与维护',
-    views: [{ id: 'backends', text: '模型服务' }],
+    views: [{ id: 'backends', text: '模型服务' }, {id:'executors',text:'工作端'}, {id:'mcp-clients', text:'授权客户端'}],
   },
   {
     id: 'plugins',
@@ -119,6 +119,8 @@ export const coreViews = new Set([
   'general',
   'appearance',
   'backends',
+  'executors',
+  'mcp-clients',
   'plugins',
   'diagnostics',
   'updates',

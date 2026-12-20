@@ -44,6 +44,7 @@ test('a corrected retry in the same parent turn replaces the failed attempt with
   const call = (name: string, input: any) => app.registry.call(name, input, internal);
   const role = await call('persona.character.commit', { requestId: 'retry-role', draft: characterDraft.parse({
     persona: { id: 'retry-role', name: 'Fixture', prompt: 'Synthetic' }, profileId: 'test', features: ['delegation'],
+    independentToolGrants:true,toolPermissions:['delegation.write'],
   }) });
   let attempt = 0, returned = '', handoffs = 0;
   backend.responder = async request => {
@@ -55,7 +56,7 @@ test('a corrected retry in the same parent turn replaces the failed attempt with
       handoffs++; returned = request.messages.at(-1)!.text; return submitFixtureReplies(request);
     }
     // Use the same MCP identity that real main-agent tool calls carry.
-    const caller = { kind: 'mcp' as const, personaId: 'retry-role', conversationId: role.mainConversationId, permissions: new Set(['*']) };
+    const caller = { kind: 'mcp' as const, personaId: 'retry-role', conversationId: role.mainConversationId, permissions: new Set(['delegation.write']) };
     const guide = request.messages.map(m => m.text).join('\n');
     const authority = guide.match(/本轮委派接口 authority=([^\s]+)/)?.[1];
     for (let i = 0; i < 2; i++) {

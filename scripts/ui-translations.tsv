@@ -2482,7 +2482,7 @@ Echo 将退出并保存上一版程序。启动验收失败时自动恢复，已
 后端服务	Backend
 桌面与后端构建不一致，请完整退出 Echo 后重新打开。	Desktop and backend builds differ. Quit Echo completely, then reopen it.
 应用更新	Application updates
-从 Echo Agent 的 GitHub Releases 获取公开版更新。	Get public updates from Echo Agent releases on GitHub.
+从 Echo Companion 的 GitHub Releases 获取公开版更新。	Get public updates from Echo Companion releases on GitHub.
 导入自用版更新包，保留自用插件。	Import a personal update package with your personal plugins.
 请在已打包的 Windows 桌面版中更新。	Updates are available in packaged Windows desktop builds.
 检查更新	Check for updates
@@ -2941,3 +2941,37 @@ QQ 当前仅允许回复收到的消息。	QQ currently allows replies to incomi
 Aria · 内置静态桌宠	Aria · Built-in static pet
 照应日常的伙伴。聊到半截的故事，或想腾出来的一下午，都可以交给她。	A companion for everyday life, from the story you paused halfway through to an afternoon you want to keep free.
 喜欢把点子做出来的伙伴。一起拆解问题、做小工具，也能聊一局游戏里最巧的一步。	A companion who likes making things. Build a small tool together or talk about the cleverest move in a game.
+主会话负责交流、任务安排和偏好管理。文件、终端及业务操作由获授权的子任务执行。快捷查询需要伙伴与子任务同时授权。	Your companion coordinates tasks and preferences. Workers handle files, commands and app operations. Quick queries require both grants.
+工作端	Workers
+使用已有的对话模型，按任务权限调用工具。	Uses existing chat models and tools permitted for each task.
+可选配置	Available profiles
+仅选择可信的 ACP 程序。模型 ID 可填 default。外部程序自行管理工具和登录，每次启动需审批。	Choose a trusted ACP executable. Use default for its default model. It manages its own tools and sign-in. Each launch requires approval.
+更多工作端可在扩展中启用。	Enable more workers under Extensions.
+截图仅发送到此处选定的服务。更换服务后需重新确认。	Screenshots go to the selected service. A service change requires confirmation.
+取消添加	Cancel setup
+添加模型连接	Connect a model
+用示例图测试	Test with a sample image
+服务连接	Connections
+授权客户端	Authorized clients
+允许本机 MCP 客户端查询指定伙伴的数据。授权只读，受应用和伙伴权限共同限制。	Grant read-only access to a local MCP client. Both application and companion permissions apply.
+客户端名称	Client name
+没有共同授权的查询，请检查委派和 MCP 读取权限。	No matching queries. Check delegation and MCP read permissions.
+创建只读授权	Grant read-only access
+令牌只显示一次，请保存到客户端。	This token is displayed once. Save it in your client.
+撤销授权	Revoke access
+连接视觉模型	Connect a vision model
+伙伴尚未授权	No companion grant
+ACP Worker	ACP 工作端
+Delegate to a trusted, separately installed ACP agent over standard input and output.	通过标准输入输出向已安装的可信 ACP 程序委派工作。
+前置任务	Prerequisite
+等待前置任务	Waiting for prerequisites
+立即开始	Start now
+在可访问的知识库中按 query 查找资料	Search accessible libraries by query
+查询本伙伴 from 到 to 的日程，日期格式 YYYY-MM-DD	List this companion’s schedule from one date to another (YYYY-MM-DD)
+按 query 查找本伙伴的记忆	Find memories of this companion by query
+主会话编排权限	Orchestration access
+仅影响已授权的任务安排、查询和偏好管理。子任务的目录、终端及工具权限单独设置。	Applies to authorized scheduling, queries and preferences. Configure worker file, terminal and tool access separately.
+目录权限适用于子任务，也包含所选目录下的子目录。	Worker access includes subdirectories.
+修改路径后，子任务的目录授权随之更新。	Changing this path updates the worker grant.
+默认目录只读。移除授权会保留目录和文件。	The default folder is read-only. Revoking access leaves files in place.
+按发件人或标题查最近十封邮件	Find up to ten recent messages by sender or subject

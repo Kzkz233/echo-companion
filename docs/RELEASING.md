@@ -4,7 +4,7 @@
 
 ## 版本与内容
 
-Git 标签使用 `vMAJOR.MINOR.PATCH`，版本与 package.json、桌面配置及 Rust 包保持一致。发布标题统一使用 `Echo Agent <版本>`，正文开头概括本版主题。
+Git 标签使用 `vMAJOR.MINOR.PATCH`，版本与 package.json、桌面配置及 Rust 包保持一致。发布标题统一使用 `Echo Companion <版本>`，正文开头概括本版主题。
 
 发布说明保存在 `docs/releases/<版本>.md`。按需要使用以下章节，省略空章节。
 

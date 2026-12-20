@@ -310,9 +310,9 @@ export function registerStarterCharacters(app: Application) {
             routes: {
               ...(availableFeatures.includes('memory') && { [inferenceTasks.query]: value.profileId }),
             },
-            permissions: {
+            permissions: previous?.permissions ?? {
               projectDirectory: workspace,
-              pi: { tools: 'ask', projectWrite: true, terminal: false },
+              pi: { tools: 'none', echoTools: 'ask', projectWrite: false, terminal: false },
             },
             configurations: {
               mail: previous?.configurations.mail ?? { accountIds: [] },
@@ -340,7 +340,7 @@ export function registerStarterCharacters(app: Application) {
                 reportPrompt: example.handoff,
                 allowedProfileIds: [],
                 workspaces: [{ path: workspace, write: true }],
-                toolPermissions,
+                toolPermissions: previous?.configurations.delegation?.toolPermissions ?? toolPermissions,
                 approvals: 'ask',
                 terminal: false,
                 timeoutMinutes: previous?.configurations.delegation?.timeoutMinutes ?? 0,
@@ -355,7 +355,8 @@ export function registerStarterCharacters(app: Application) {
               },
             },
             tasks,
-            toolPermissions,
+            independentToolGrants: previous?.independentToolGrants ?? true,
+            toolPermissions:previous?.toolPermissions ?? [...toolPermissions,'delegation.read','delegation.write'],
             package: {
               id: 'echo-starter-' + example.id,
               version: starterVersion,
