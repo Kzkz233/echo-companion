@@ -20,20 +20,27 @@ const model = createServer(async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   const frame = (delta: object, finish: string) => res.write('data: ' + JSON.stringify({
     id: 'fixture', choices: [{ index: 0, delta, finish_reason: finish }] }) + '\n\n');
-  if (!input.messages.some((message: any) => message.role === 'tool')) {
-    const user = input.messages.find((message: any) => message.role === 'user');
-    assert.match(JSON.stringify(user), /\[time: /);
-    assert.match(JSON.stringify(user), /sender: user/);
-    assert.match(JSON.stringify(user), /current_time: /);
-    assert(input.tools.some((tool: any) => tool.function.name === 'read'));
-    frame({ role: 'assistant', tool_calls: [{ index: 0, id: 'native-read', type: 'function',
-      function: { name: 'read', arguments: '{"path":"README.txt"}' } }] }, 'tool_calls');
-  } else {
+  const names=input.tools?.map((t:any)=>t.function.name)??[];
+  const main=names.includes('echo_respond');
+  const hasResult=input.messages.some((m:any)=>m.role==='tool');
+  if(main && !hasResult){
+    assert(!names.some((n:string)=>['read','bash','write','edit','memory_recall','knowledge_search'].includes(n)));
+    assert(names.includes('delegation_request'));
+    const authority=JSON.stringify(input.messages).match(/authority=([a-zA-Z0-9_-]+)/)?.[1];
+    assert(authority);
+    frame({role:'assistant',tool_calls:[{index:0,id:'delegate',type:'function',function:{
+      name:'delegation_request',arguments:JSON.stringify({requestId:'read-fixture',authority,goal:'Read README.txt',acceptance:'Provide a synthetic result',execution:{projectDirectory:project}})
+    }}]},'tool_calls');
+  }else if(main){
+    frame({role:'assistant',tool_calls:[{index:0,id:'reply',type:'function',function:{
+      name:'echo_respond',arguments:JSON.stringify({targetId:'core.chat',phase:'final',messages:['Work scheduled.']})
+    }}]},'tool_calls');
+  }else if(!hasResult) {
+    assert(names.includes('read'));
+    frame({role:'assistant',tool_calls:[{index:0,id:'native-read',type:'function',function:{name:'read',arguments:'{"path":"README.txt"}'}}]},'tool_calls');
+  }else {
     assert(JSON.stringify(input.messages).includes('PACKAGED_PI_NATIVE_OK'));
-    assert(input.tools.some((tool: any) => tool.function.name === 'echo_respond'));
-    frame({ role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-final', type: 'function',
-      function: { name: 'echo_respond', arguments: JSON.stringify({ targetId: 'core.chat', phase: 'final',
-        messages: ['Packaged Pi read successful.'] }) } }] }, 'tool_calls');
+    frame({role:'assistant',content:'Result verified.'},'stop');
   }
   res.end('data: [DONE]\n\n');
 });
@@ -64,24 +71,30 @@ try {
   await rpc('profiles.save', { id: 'fixture', name: 'Packaged fixture', connectionId: 'fixture', model: 'fixture', reasoningStyle: 'none' });
   const role = await rpc('persona.character.commit', { requestId: 'create-fixture', draft: {
     persona: { id: 'fixture', name: 'Fixture', prompt: 'Synthetic acceptance' }, profileId: 'fixture',
-    permissions: { projectDirectory: project, pi: { tools: 'read' } } } });
+    features:['delegation'],independentToolGrants:true,toolPermissions:['delegation.read','delegation.write'],
+    configurations:{delegation:{autonomous:true,workspaces:[{path:project,write:false}],reportOnCompletion:false,approvals:'deny'}},
+    permissions: { projectDirectory: project, pi: { tools: 'read',echoTools:'granted' } } } });
   const catalog = await rpc('conversations.toolCatalog', { id: role.mainConversationId });
-  assert.equal(catalog.runtime, 'pi'); assert(catalog.tools.some((tool: any) => tool.name === 'read'));
+  assert.equal(catalog.runtime, 'pi'); assert(!catalog.tools.some((tool: any) => tool.name === 'read'));
+  assert(catalog.tools.some((tool:any)=>tool.name==='delegation_request'));
   await rpc('conversations.send', { conversationId: role.mainConversationId, text: 'Read the project fixture', requestId: 'packaged-read' });
-  let history: any;
+  let task:any,history:any;
   for (let i = 0; i < 200; i++) {
-    history = await rpc('conversations.messages', { id: role.mainConversationId });
-    if (history.messages.some((m: any) => m.role === 'assistant')) break;
+    history=await rpc('conversations.messages',{id:role.mainConversationId});
+    task=(await rpc('delegation.list',{personaId:'fixture'})).find((row:any)=>row.requestId==='read-fixture');
+    if (task?.state==='completed' && history.messages.some((m:any)=>m.text==='Work scheduled.'))break;
+    if (task?.state==='failed')throw new Error(task.error);
     await new Promise((done) => setTimeout(done, 100));
   }
-  assert(history.messages.some((message: any) => message.text === 'Packaged Pi read successful.'));
-  assert.equal(calls, 2);
+  assert.equal(task?.result,'Result verified.');
+  assert(history.messages.some((message: any) => message.text === 'Work scheduled.'));
+  assert.equal(calls, 4);
   await rpc('plugins.enable',{id:'local-models',enabled:true});
   await rpc('connections.save',{id:'offline',name:'Offline fixture',adapterId:'local-models.onnx',deployment:'local',config:{}});
   await rpc('profiles.save',{id:'offline',name:'Offline fixture',connectionId:'offline',model:'Xenova/bge-small-zh-v1.5',generation:{enabled:false,inputs:['text']},embedding:{enabled:true,inputs:['text'],dimensions:512},options:{allowDownload:false}});
   const embedding=await rpc('embeddings.encode',{modelId:'offline',inputs:[{content:[{type:'text',text:'离线语义检索测试'}]}]});
   assert.equal(embedding.vectors[0].length,512);assert(embedding.vectors[0].every(Number.isFinite));
-  console.log(JSON.stringify({ packagedNode: true, bundledPi: true, nativeRead: true, sharedConversation: true, bundledOfflineEmbedding:true, realProviderCalls: 0 }));
+  console.log(JSON.stringify({ packagedNode: true, bundledPi: true, workerNativeRead: true, coordinatorSeparated: true, bundledOfflineEmbedding:true, realProviderCalls: 0 }));
 } finally {
   const exited = once(child, 'exit');
   if (connection) await rpc('system.shutdown').catch(() => {});

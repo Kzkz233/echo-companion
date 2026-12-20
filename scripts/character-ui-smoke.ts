@@ -75,17 +75,17 @@ try {
   await page.getByRole('button', { name: '添加伙伴', exact: true }).click();
   await page.getByLabel('伙伴名称', { exact: true }).fill('Mira');
   await page.getByLabel('伙伴人设', { exact: true }).fill('A fictional character for isolated acceptance.');
-  await page.getByRole('button', { name: '下一步', exact: true }).click();
+  await page.getByRole('button', { name: '更多设置', exact: true }).click();
   await page.getByRole('checkbox', { name: /聊天表情/ }).check();
   await page.locator('.setup-capability summary').filter({ hasText: /^聊天表情$/ }).click();
   await page.getByLabel('表情使用偏好', { exact: true }).fill('Fixture sticker draft preference');
-  await page.getByRole('button', { name: '下一步', exact: true }).click();
+  await page.getByRole('button', { name: '更多设置', exact: true }).click();
   const mainModels = await page.getByLabel('主会话模型', { exact: true }).locator('option').allTextContents();
   assert(!mainModels.some((text) => text.includes('Fixture codex') || text.includes('Fixture dsh') || / · Pi$/.test(text)));
   await page.getByLabel('主会话模型', { exact: true }).selectOption('fixture');
-  await page.getByRole('button', { name: '下一步', exact: true }).click();
+  await page.getByRole('button', { name: '更多设置', exact: true }).click();
   await page.getByRole('button', { name: '添加伙伴', exact: true }).last().click();
-  await page.getByRole('tab', { name: '聊天', exact: true }).waitFor();
+  await page.getByRole('tab', { name: /^聊天/ }).waitFor();
   const roleTabs = page.getByRole('tablist', { name: '伙伴能力', exact: true });
   assert.deepEqual((await roleTabs.getByRole('tab').allTextContents()).slice(0, 4), ['聊天', '后台工作会话', '伙伴资料', '任务']);
   const role = app.store.documents<any>('personas').find((p) => p.name === 'Mira');
@@ -98,9 +98,12 @@ try {
   await page.getByRole('button', { name: '通道与表达', exact: true }).click();
   const chatStyle = await page.getByLabel('应用对话风格', { exact: true }).inputValue();
   assert(chatStyle.includes('复杂问题'));
+  await page.getByText('其他渠道的表达风格',{exact:true}).click();
   await page.getByLabel('QQ 回复风格', { exact: true }).fill('Fixture mobile style');
+  await page.locator('summary').filter({hasText:'桌宠气泡风格'}).click();
+  await page.locator('summary').filter({hasText:'通知收件箱'}).first().click();
   await page.getByLabel('桌宠气泡风格', { exact: true }).fill('Fixture bubble style');
-  const inboxStyle = page.getByLabel('通知收件箱 回复风格', { exact: true });
+  const inboxStyle = page.locator('summary').filter({hasText:'通知收件箱'}).first().locator('..').locator('textarea');
   assert((await inboxStyle.inputValue()).includes('标题写明'));
   await inboxStyle.fill('Fixture inbox style');
   assert.equal(await page.getByLabel('表情使用偏好', { exact: true }).count(), 0);
@@ -120,13 +123,11 @@ try {
   await page.getByRole('button', { name: '模型与权限', exact: true }).click();
   await page.getByLabel('主会话模型', { exact: true }).selectOption('fixture-pi');
   await page.getByText('工作目录与文件权限', { exact: true }).click();
-  await page.getByLabel('主会话文件访问范围', { exact: true }).waitFor();
+  assert.equal(await page.getByLabel('主会话文件访问范围', { exact: true }).count(),0);
+  await page.getByRole('button',{name:'使用默认工作目录',exact:true}).waitFor();
   await page.getByRole('button', { name: '配置概览', exact: true }).click();
   await page.getByRole('button', { name: '保存伙伴', exact: true }).click();
-  await page
-    .locator('.character-home-heading')
-    .getByRole('heading', { name: 'Mira Updated', exact: true })
-    .waitFor();
+  await page.getByText('Mira Updated',{exact:true}).first().waitFor();
   assert.equal(app.store.conversations().filter((c) => c.personaId === role.id).length, 1);
   assert.equal(app.store.binding(created.mainConversationId)?.profileId, 'fixture-pi');
   const expression = {
@@ -155,10 +156,11 @@ try {
   await page.getByRole('button', { name: '外观与桌宠', exact: true }).click();
   await page.locator('label.field').filter({ has: page.getByText('停靠位置', { exact: true }) }).locator('select').selectOption('left');
   await page.getByLabel('桌宠大小', { exact: true }).fill('1.2');
+  await page.locator('summary').filter({hasText:'高级设置'}).last().click();
   await page.getByLabel('气泡停留时间（秒）', { exact: true }).fill('18');
   await page.getByLabel('桌宠帧率', { exact: true }).fill('12');
   await page.getByRole('button', { name: '保存伙伴', exact: true }).click();
-  await page.getByRole('tab', { name: '聊天', exact: true }).waitFor();
+  await page.getByRole('tab', { name: /^聊天/ }).waitFor();
   const avatar = app.store.document<any>('avatar-profiles', role.id);
   assert.equal(avatar.corner, 'left');
   assert.equal(avatar.scale, 1.2);
@@ -192,7 +194,7 @@ try {
     text: 'Bubble fixture',
     bubble: true,
   });
-  await page.getByRole('tab', { name: '聊天', exact: true }).click();
+  await page.getByRole('tab', { name: /^聊天/ }).click();
   await page.getByText('Synthetic sticker response', { exact: true }).waitFor();
   const sticker = page.getByRole('img', { name: 'Fixture hello', exact: true });
   await sticker.waitFor();
@@ -211,8 +213,8 @@ try {
   await page.getByText('执行过程', { exact: true }).first().waitFor();
   assert.equal(await composer.inputValue(), 'Fixture main chat input');
   assert.equal(await page.locator('.chat-main').getAttribute('data-conversation'), created.mainConversationId);
-  await page.getByRole('tab', { name: '聊天', exact: true }).click();
-  await page.getByRole('tab', { name: '聊天', exact: true, selected: true }).waitFor();
+  await page.getByRole('tab', { name: /^聊天/ }).click();
+  await page.getByRole('tab', { name: /^聊天/, selected: true }).waitFor();
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await page.getByText('Fixture main chat input', { exact: true }).waitFor();
   assert.equal(await page.locator('.chat-main').getAttribute('data-conversation'), created.mainConversationId);
@@ -227,7 +229,7 @@ try {
   const workReply = app.store.messages(created.mainConversationId).find((message) => message.text === 'Fixture work session response');
   assert.equal(workReply?.meta.workSession, true);
   assert.equal(workReply?.meta.delivery, undefined);
-  await page.getByRole('tab', { name: '聊天', exact: true }).click();
+  await page.getByRole('tab', { name: /^聊天/ }).click();
   assert.equal(await page.getByText('Fixture work session input', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Fixture work session response', { exact: true }).count(), 0);
   await sticker.waitFor();
@@ -274,7 +276,7 @@ try {
     .getByRole('button', { name: /Mira Updated/ })
     .first()
     .click();
-  await page.getByRole('tab', { name: '聊天', exact: true }).click();
+  await page.getByRole('tab', { name: /^聊天/ }).click();
   await sticker.waitFor();
   await sticker.evaluate((img: HTMLImageElement) => img.decode());
   await mkdir(join(project, 'test-results'), { recursive: true });
