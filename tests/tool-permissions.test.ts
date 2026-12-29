@@ -49,7 +49,7 @@ test('application limits and character grants intersect and scoped tools cannot 
   ]);
   const principal = { conversationId: chat.id, personaId: 'companion' };
   const caller = {
-    kind: 'mcp' as const,
+    kind: 'agent' as const,
     permissions: echoToolPermissions(
       app.store,
       false,
@@ -115,7 +115,7 @@ test('observation status only returns tasks and records belonging to its trusted
   const appPermissions = ['observation.read'];
   app.store.set('mcp.permissions', appPermissions);
   const caller = {
-    kind: 'mcp' as const,
+    kind: 'agent' as const,
     permissions: echoToolPermissions(
       app.store,
       false,

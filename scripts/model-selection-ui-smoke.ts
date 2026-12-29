@@ -167,19 +167,18 @@ const values = async (label: string, scope: any = page) =>
       .getByLabel(label, { exact: true })
       .locator('option:enabled')
       .evaluateAll((nodes: HTMLOptionElement[]) => nodes.map((node) => node.value))
-  ).filter(Boolean);
+  ).filter((id:string)=>id && id!==':connect');
 try {
   await app.plugins.enable('worker-acp');
   await app.router.inference.refresh();
-  await go('window=settings&page=executors');
-  await page.getByRole('heading',{name:'工作端',exact:true}).waitFor();
-  await page.locator('summary').filter({hasText:'ACP'}).first().click();
-  await page.getByText('可执行程序',{exact:true}).last().waitFor();
-  await go('window=settings&page=mcp-clients');
-  await page.getByRole('heading',{name:'授权客户端',exact:true}).waitFor();
-  assert(await page.getByRole('button',{name:'创建只读授权'}).isDisabled());
-  await app.plugins.disable('worker-acp');
   await go('window=settings&page=plugins');
+  await page.locator('[data-plugin="worker-acp"]').click();
+  await page.getByRole('button',{name:'前往工作端设置'}).click();
+  await page.getByText('可执行程序',{exact:true}).last().waitFor();
+  assert.equal(await page.getByText('授权客户端',{exact:true}).count(),0);
+  await page.locator('.model-dialog').getByRole('button',{name:'关闭',exact:true}).click();
+  await app.plugins.disable('worker-acp');
+  await page.getByRole('button',{name:'扩展',exact:true}).click();
   await page.locator('[data-plugin="semantic"]').click();
   await page.getByLabel('查询优化', { exact: true }).waitFor();
   assert.deepEqual((await values('查询优化')).sort(), ['language', 'vision']);
@@ -196,12 +195,7 @@ try {
   await page.locator('[data-plugin="selectionfixture"]').click();
   await page.getByLabel('Global query model', { exact: true }).waitFor();
   assert.deepEqual((await values('Global query model')).sort(), ['language', 'vision']);
-  assert(
-    await page
-      .getByLabel('Global vision executor', { exact: true })
-      .locator('option[value="worker-dsh.provider"]')
-      .evaluate((node: HTMLOptionElement) => node.disabled),
-  );
+  assert(!(await values('Global vision executor',page)).includes('dsh-worker'));
   await go('persona=mira');
   await page.getByRole('button', { name: '配置伙伴', exact: true }).click();
   await page
@@ -221,29 +215,25 @@ try {
   const worker = page.locator('[data-delegation-executors]');
   assert.equal(await worker.getByLabel('子任务执行方式', { exact: true }).inputValue(), 'choose');
   await worker.getByLabel('子任务执行方式', { exact: true }).selectOption('fixed');
-  await worker.getByLabel('指定执行器', { exact: true }).selectOption('worker-dsh.provider');
+  await worker.getByLabel('指定执行器', { exact: true }).selectOption('dsh-worker');
   await worker.locator('summary').filter({hasText:'子任务默认思考强度'}).click();
+  await worker.getByRole('button',{name:'刷新思考支持项'}).click();
   await worker.getByLabel('子任务默认思考强度', { exact: true }).selectOption('high');
   assert.equal(await worker.getByLabel('子任务默认思考强度', { exact: true }).inputValue(), 'high');
-  assert.equal(await worker.getByLabel('执行模型', { exact: true }).inputValue(), 'dsh-worker');
-  assert.deepEqual(await values('执行模型', worker), ['dsh-worker']);
+  assert.equal(await worker.getByLabel('指定执行器', { exact: true }).inputValue(), 'dsh-worker');
+  assert.deepEqual((await values('指定执行器', worker)).sort(), ['dsh-worker','language']);
   const extra = page.locator('[data-role-feature="selectionfixture"]');
   assert.deepEqual((await values('Fixture query model', extra)).sort(), ['language', 'vision']);
-  assert(
-    await extra
-      .getByLabel('Fixture vision executor', { exact: true })
-      .locator('option[value="worker-dsh.provider"]')
-      .evaluate((node: HTMLOptionElement) => node.disabled),
-  );
+  assert(!(await values('Fixture vision executor',extra)).includes('dsh-worker'));
   await app.plugins.disable('worker-dsh');
   app.events.emit('plugins.changed', {});
   await page.waitForFunction(
     () =>
       document.querySelector<HTMLSelectElement>(
-        '[data-delegation-executors] select[aria-label="执行模型"]',
+        '[data-delegation-executors] select[aria-label="指定执行器"]',
       )?.selectedOptions[0]?.disabled === true,
   );
-  assert.equal(await worker.getByLabel('执行模型', { exact: true }).inputValue(), 'dsh-worker');
+  assert.equal(await worker.getByLabel('指定执行器', { exact: true }).inputValue(), 'dsh-worker');
   await app.plugins.enable('worker-dsh');
   app.router.backends.set('dsh', {
     kind: 'dsh',
@@ -260,9 +250,9 @@ try {
   await page.locator('.task-tabs button').filter({ hasText: 'Watch fixture' }).click();
   await page.getByLabel('视觉模型', { exact: true }).waitFor();
   assert.deepEqual(await values('视觉模型'), ['vision']);
-  await page.getByRole('button',{name:'添加模型连接'}).first().click();
-  await page.getByText('连接视觉模型',{exact:true}).first().waitFor();
-  await page.getByRole('button',{name:'取消添加'}).first().click();
+  await page.getByLabel('视觉模型',{exact:true}).selectOption(':connect');
+  await page.getByRole('dialog',{name:'连接视觉模型'}).waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'关闭'}).click();
   assert(
     await page
       .getByLabel('视觉模型', { exact: true })
@@ -270,14 +260,13 @@ try {
       .evaluate((node: HTMLOptionElement) => node.disabled),
   );
   await page.locator('.task-tabs button').filter({ hasText: 'Review fixture' }).click();
-  await page.getByLabel('整理执行器', { exact: true }).selectOption('worker-codex.provider');
-  assert.equal(await page.getByLabel('执行模型', { exact: true }).inputValue(), 'codex-worker');
+  assert.deepEqual((await values('整理执行器')).sort(),['codex-worker','dsh-worker','language','vision']);
+  await page.getByLabel('整理执行器', { exact: true }).selectOption('vision');
+  assert.equal(await page.getByLabel('整理执行器', { exact: true }).inputValue(), 'vision');
   await go('persona=mira&page=review');
   await page.getByLabel('续跑模型', { exact: true }).waitFor();
   assert.deepEqual((await values('续跑模型')).sort(), [
-    'codex-worker',
-    'dsh-worker',
-    'language',
+    'codex-worker','dsh-worker','language',
     'vision',
   ]);
   assert.equal(app.store.get<any>('routes', {})[inferenceTasks.rerankLanguage], 'codex-worker');

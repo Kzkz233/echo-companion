@@ -35,6 +35,10 @@ export type SessionCapabilities = {
   steer: boolean;
   images: boolean;
   projectTools: boolean;
+  /** Can request commands with project writes disabled. Not proof of side-effect freedom. */
+  nativeSandbox?: boolean;
+  /** The executor enforces the work-session read-only boundary for every tool. */
+  enforcesReadOnly?: boolean;
 };
 export type SteerRequest = {
   requestId: string;

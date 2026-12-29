@@ -47,6 +47,36 @@ export class Approvals {
     this.events.emit('approvals.updated', { id: r.id, state: r.state });
     return r;
   }
+  private async prepare(executor:string,payload:unknown,signal:AbortSignal,submittedBy?:string){
+    invariant(this.ctx,'plugin_disabled','审批插件未启用');
+    const value=prepared.parse(await this.ctx.capabilities.invoke(
+      'approvals.prepare@1',executor,{payload,submittedBy},signal));
+    signal.throwIfAborted();
+    return value;
+  }
+  // Only interactive feature handlers can call this. The preview has no side
+  // effects, and a confirmed operation enters the same durable execution ledger.
+  async direct(caller:import('../../packages/kernel/registry.ts').Caller,executor:string,payload:unknown,
+    requestId:string,signal:AbortSignal,confirmation?:string,flagOnly=false){
+    invariant(caller.kind==='ui'&&!caller.pluginId,'approval_actor','仅允许用户在应用中直接操作。');
+    const key='direct.'+requestId;
+    const payloadHash=createHash('sha256').update(JSON.stringify([executor,payload])).digest('hex');
+    const lookup=()=>{
+      const existing=this.store.document<Approval>('approvals',key);
+      invariant(!existing||existing.payloadHash===payloadHash,'idempotency_conflict','请求内容已变化。');
+      return existing;
+    };
+    const previous=lookup();
+    if(previous)return previous;
+    const data=await this.prepare(executor,payload,signal);
+    const revision=createHash('sha256').update(JSON.stringify([payloadHash,data])).digest('hex');
+    if(!flagOnly && !confirmation)return {state:'preview',details:data.details,revision};
+    invariant(flagOnly||confirmation===revision,'revision_conflict','操作内容已变化，请重新核对。');
+    const existing=lookup();
+    if(existing)return existing;
+    const now=new Date().toISOString();
+    return this.execute({id:key,executor,payloadHash,...data,state:'executing',revision:0,createdAt:now,expiresAt:now},signal);
+  }
   async request(
     executor: string,
     payload: unknown,
@@ -69,15 +99,7 @@ export class Approvals {
       );
       return old;
     }
-    const p = prepared.parse(
-      await this.ctx.capabilities.invoke(
-        'approvals.prepare@1',
-        executor,
-        { payload, submittedBy },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
+    const p=await this.prepare(executor,payload,signal,submittedBy);
     const current = this.store.document<Approval>('approvals', requestId);
     if (current) {
       invariant(current.payloadHash === payloadHash, 'idempotency_conflict', '审批编号冲突');
@@ -113,6 +135,10 @@ export class Approvals {
         revision: r.revision + 1,
         decidedAt: new Date().toISOString(),
       });
+    return this.execute(r,signal);
+  }
+  private async execute(r:Approval,signal:AbortSignal){
+    invariant(this.ctx,'plugin_disabled','审批插件未启用');
     invariant(
       this.ctx.capabilities
         .list('approvals.execute@1')
@@ -162,7 +188,7 @@ export class Approvals {
       activate: (ctx) => {
         this.ctx = ctx;
         ctx.capabilities.provide('core.ui.badges@1', 'approvals.badges', '待处理审批', () =>
-          this.store.documents<Approval>('approvals').filter(n => n.state === 'pending' && n.expiresAt > new Date().toISOString()).map(n => ({ id: 'approvals.' + n.id, page: 'approvals', at: n.createdAt, pending: true })));
+          this.store.documents<Approval>('approvals').filter(n => n.state==='unknown'||(n.state === 'pending' && n.expiresAt > new Date().toISOString())).map(n => ({ id: 'approvals.' + n.id, page: 'approvals', at: n.createdAt, pending: true })));
         ctx.dispose(() => {
           this.ctx = undefined;
         });
@@ -194,13 +220,16 @@ export class Approvals {
           'list',
           '列出审批摘要',
           z.object({
+            bucket: z.enum(['pending','history']).optional(),
             offset: z.number().int().min(0).default(0),
             limit: z.number().int().min(1).max(100).default(30),
           }),
           'approvals.read',
           (v, _signal, caller) => {
+            const now=Date.now();
             const all = this.store
               .documents<Approval>('approvals')
+              .filter(row=>!v.bucket||((row.state==='pending'&&Date.parse(row.expiresAt)>now)||row.state==='unknown')===(v.bucket==='pending'))
               .filter(row => !row.personaId || caller.kind === 'ui' || caller.kind === 'internal' || row.personaId === caller.personaId)
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
             return {
@@ -229,7 +258,7 @@ export class Approvals {
           owner: 'approvals',
           description: '在前端核对完整操作后批准或拒绝',
           permission: 'approvals.decide',
-          mcp: false,
+          agentTool: false,
           input: z.object({
             id,
             revision: z.number().int().min(1),

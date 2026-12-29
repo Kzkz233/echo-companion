@@ -2,6 +2,7 @@
 mod auth;
 mod login_startup;
 mod window_icon;
+mod attention;
 mod window_chrome;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -186,8 +187,12 @@ fn launch(app: &tauri::AppHandle) -> Result<Runtime, String> {
     let mut child = command
         .spawn()
         .map_err(|e| format!("无法启动 Echo 核心：{e}"))?;
-    let attempts = if std::env::var("ECHO_UPDATE_TOKEN").unwrap_or_default().is_empty() { 6000 } else { 300 };
-    for _ in 0..attempts {
+    // The update supervisor allows 90 seconds for backend + WebView readiness.
+    // Leave it time to confirm the build without killing a cold, healthy backend at 30s.
+    let trial = !std::env::var("ECHO_UPDATE_TOKEN").unwrap_or_default().is_empty();
+    let budget = Duration::from_secs(if trial { 70 } else { 600 });
+    let started = std::time::Instant::now();
+    while started.elapsed() < budget {
         if let Some(connection) = read_connection(&data) {
             return Ok(Runtime {
                 connection,
@@ -269,6 +274,18 @@ async fn desktop_ready(state: State<'_, Runtime>, frontend: serde_json::Value) -
     let connection = state.connection.clone();
     tauri::async_runtime::spawn_blocking(move || rpc(&connection, "updates.confirm", serde_json::json!({"desktop": desktop})))
         .await.map_err(|e| e.to_string())??;
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        use winreg::{RegKey, enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE}};
+        if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Echo Companion", KEY_READ | KEY_SET_VALUE) {
+            if let Ok(location) = key.get_value::<String,_>("InstallLocation") {
+                if exe.parent() == Some(std::path::Path::new(location.trim_matches('"'))) {
+                    let _ = key.set_value("DisplayVersion", &env!("CARGO_PKG_VERSION"));
+                }
+            }
+        }
+    }
     Ok(())
 }
 #[tauri::command]
@@ -433,6 +450,7 @@ fn main() {
     context.config_mut().identifier = instance_identifier(&data);
     let app = tauri::Builder::default()
         .manage(SettingsWindowState::default())
+        .manage(attention::TrayPreference::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if login_startup::login_directory(args.into_iter().map(Into::into)).is_some() { return; }
             let app = app.clone();
@@ -454,6 +472,8 @@ fn main() {
             set_language,
             set_appearance,
             window_chrome::window_chrome_update,
+            attention::desktop_alert,
+            attention::set_close_behavior,
             auth::open_auth_url,
             quit_echo
         ])
@@ -525,6 +545,15 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested {api,..} = event {
+                if window.label()=="main" && !window.state::<Runtime>().quitting.load(Ordering::SeqCst) {
+                    if window.state::<attention::TrayPreference>().0.load(Ordering::SeqCst) {
+                        if window.hide().is_ok() { api.prevent_close(); }
+                    } else {
+                        quit_echo(window.app_handle().clone());
+                    }
+                }
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Some(state) = window.try_state::<Runtime>() {
                     let connection = state.connection.clone(); let label = window.label().to_string();

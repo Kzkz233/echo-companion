@@ -1,221 +1,125 @@
-import { useRef, useState } from 'react';
-import { Icon } from './ui.tsx';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Icon, Button } from './ui.tsx';
 import { rpc } from './client.ts';
-import { colorContrast } from '../../../packages/contracts/appearance.ts';
-import {
-  markPreferencesSaved,
-  preferences,
-  setPreferences,
-  t,
-  usePreferences,
-  type Preferences,
-} from './i18n.ts';
-export function AppearanceSettings({ compact = false }: { compact?: boolean }) {
-  const prefs = usePreferences(),
-    [issue, setIssue] = useState('');
-  const version = useRef(0),
-    timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const save = (next: Preferences) => {
-    setPreferences(next, true);
-    clearTimeout(timer.current);
-    const request = ++version.current;
-    timer.current = setTimeout(async () => {
-      try {
-        await rpc('preferences.save', next);
-        if (request === version.current) {
-          markPreferencesSaved();
-          setIssue('');
-        }
-      } catch (e) {
-        if (request === version.current) setIssue((e as Error).message);
-      }
-    }, 180);
-  };
-  // Finish the queued save when navigating away from the settings page as well.
-  return (
-    <>
-      <section className={'appearance-settings' + (compact ? ' is-compact' : '')}>
-        {!compact && (
-          <div className="page-title">
-            <h1>{t('外观与语言')}</h1>
-          </div>
-        )}
-        <fieldset className="appearance-modes">
-          <legend>{t('界面外观')}</legend>
-          {(
-            [
-              ['system', '跟随系统'],
-              ['light', '浅色'],
-              ['dark', '深色'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              type="button"
-              key={mode}
-              className="appearance-mode"
-              aria-pressed={(prefs.theme ?? 'system') === mode}
-              onClick={() => save({ ...prefs, theme: mode })}
-            >
-              <span className={'appearance-mode-preview ' + mode} aria-hidden="true">
-                <i />
-                <i />
-              </span>
-              <span>{t(label)}</span>
-              {(prefs.theme ?? 'system') === mode && <Icon name="check" size={14} />}
-            </button>
-          ))}
-        </fieldset>
-        <label className="field">
-          <span>{t('界面语言')}</span>
-          <select
-            aria-label={t('界面语言')}
-            value={prefs.language}
-            onChange={(e) =>
-              save({ ...prefs, language: e.target.value as Preferences['language'] })
-            }
-          >
-            <option value="zh-CN">{t('简体中文')}</option>
-            <option value="en">{t('English')}</option>
-          </select>
-        </label>
-        <div className="field">
-          <span>{t('强调色')}</span>
-          <div className="theme-swatches">
-            {[
-              ['#1f647a', '湖蓝'],
-              ['#5969c9', '靛蓝'],
-              ['#287cbd', '海蓝'],
-              ['#168477', '青绿'],
-              ['#b65f86', '蔷薇'],
-              ['#a77729', '琥珀'],
-            ].map(([accent, label]) => (
-              <button
-                key={accent}
-                title={t(label)}
-                aria-label={t(label)}
-                aria-pressed={prefs.accent === accent}
-                className={prefs.accent === accent ? 'selected' : ''}
-                style={{
-                  background: accent,
-                  color: colorContrast(accent, '#ffffff') >= 4.5 ? '#ffffff' : '#20283a',
-                }}
-                onClick={() => save({ ...prefs, accent })}
-              >
-                {prefs.accent === accent && <Icon name="check" size={16} />}
-              </button>
-            ))}
-            <label className="custom-color" title={t('自定义主题色')}>
-              <input
-                type="color"
-                aria-label={t('自定义主题色')}
-                value={prefs.accent}
-                onChange={(e) => save({ ...prefs, accent: e.target.value })}
-              />
-              <Icon name="plus" size={15} />
-            </label>
-          </div>
-          <small>{t('用于链接与交互标记，背景和主操作保持中性。')}</small>
-        </div>
-        <label className="field">
-          <span>{t('聊天字号')}</span>
-          <select
-            aria-label={t('聊天字号')}
-            value={prefs.chatFontSize ?? 15}
-            onChange={(e) => save({ ...prefs, chatFontSize: Number(e.target.value) })}
-          >
-            {[14, 15, 16, 17, 18].map((size) => (
-              <option key={size} value={size}>
-                {size} px
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>{t('界面字号')}</span>
-          <select
-            aria-label={t('界面字号')}
-            value={prefs.uiFontSize ?? 14}
-            onChange={(event) => save({ ...prefs, uiFontSize: Number(event.target.value) })}
-          >
-            {[14, 15, 16].map((size) => (
-              <option key={size} value={size}>
-                {size} px
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="appearance-toggle">
-          <span>
-            {t('增强界面对比')}
-            <small>{t('加深分隔线与控件边界。')}</small>
-          </span>
-          <input
-            type="checkbox"
-            aria-label={t('增强界面对比')}
-            checked={prefs.highContrast ?? false}
-            onChange={(e) => save({ ...prefs, highContrast: e.target.checked })}
-          />
-        </label>
-        <label className="appearance-toggle">
-          <span>
-            {t('减少动态效果')}
-            <small>{t('减少界面运动，保留必要的状态反馈。')}</small>
-          </span>
-          <input
-            type="checkbox"
-            aria-label={t('减少动态效果')}
-            checked={prefs.reducedMotion ?? false}
-            onChange={(e) => save({ ...prefs, reducedMotion: e.target.checked })}
-          />
-        </label>
-        {issue && (
-          <div className="warning" role="alert">
-            {issue}
-            <button className="text-button" onClick={() => save(preferences())}>
-              {t('重试')}
-            </button>
-          </div>
-        )}
-      </section>
-    </>
-  );
+import { colorContrast,defaultAccent } from '../../../packages/contracts/appearance.ts';
+import { markPreferencesSaved, preferences, setPreferences, t, usePreferences, type Preferences } from './i18n.ts';
+import {useApp} from './workbench-context.ts';
+import {CharacterPortrait} from './character-portrait.tsx';
+import {LoginStartup} from './login-startup.tsx';
+
+let revision=0;
+let queue=Promise.resolve();
+let failure='';
+const report=(message:string)=>{
+  failure=message;
+  window.dispatchEvent(new Event('echo:preference-status'));
+};
+// Serialize updates across preference pages, including immediate navigation away.
+export function updatePreferences(patch:Partial<Preferences>){
+  const next={...preferences(),...patch};
+  const ticket=++revision;
+  setPreferences(next,true);
+  queue=queue.then(async()=>{
+    if(ticket!==revision)return;
+    try{
+      await rpc('preferences.save',next);
+      if(ticket===revision){markPreferencesSaved();report('')}
+    }catch(e){if(ticket===revision)report((e as Error).message)}
+  });
+  return queue;
 }
-export function Appearance() {
-  const dialog = useRef<HTMLDialogElement>(null);
-  return (
-    <>
-      <button
-        className="icon-button appearance-trigger"
-        aria-label={t('外观与语言')}
-        title={t('外观与语言')}
-        onClick={() => dialog.current?.showModal()}
-      >
-        <Icon name="settings" size={17} />
-      </button>
-      <dialog
-        className="appearance-dialog"
-        ref={dialog}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) dialog.current?.close();
-        }}
-      >
-        <div className="row between">
-          <h2>{t('外观与语言')}</h2>
-          <button
-            className="icon-button"
-            aria-label={t('关闭')}
-            onClick={() => dialog.current?.close()}
-          >
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-        <AppearanceSettings compact />
-        <div className="dialog-actions">
-          <button className="primary" onClick={() => dialog.current?.close()}>
-            {t('完成')}
-          </button>
-        </div>
-      </dialog>
-    </>
-  );
+function Sheet({title,action,children}:{title:string;action?:ReactNode;children:ReactNode}){
+  const [issue,setIssue]=useState(failure);
+  useEffect(()=>{const listener=()=>setIssue(failure); window.addEventListener('echo:preference-status',listener);return ()=>window.removeEventListener('echo:preference-status',listener)},[]);
+  return <div className="preference-sheet">
+    <div className="page-title"><h1>{t(title)}</h1>{action}</div>
+    {issue&&<div className="warning" role="alert">{issue} <Button secondary onClick={()=>void updatePreferences({})}>{t('重试')}</Button></div>}
+    {children}
+  </div>
+}
+function Row({title,help,children}:{title:string;help?:string;children:ReactNode}){
+  return <div className="pref-line"><span>{t(title)}{help&&<small>{t(help)}</small>}</span>{children}</div>
+}
+type Key=keyof Preferences;
+function Switch({name,title,help,initial=false}:{name:Key;title:string;help?:string;initial?:boolean}){
+  const p=usePreferences();
+  return <Row title={title} help={help}><input type="checkbox" className="pref-switch" aria-label={t(title)} checked={Boolean(p[name]??initial)}
+    onChange={e=>void updatePreferences({[name]:e.target.checked})}/></Row>
+}
+function Choice({name,title,items,help}:{name:Key;title:string;items:[string,string][];help?:string}){
+  const p=usePreferences();
+  return <Row title={title} help={help}><select aria-label={t(title)} value={String(p[name]??items[0][0])}
+   onChange={e=>void updatePreferences({[name]:e.target.value})}>{items.map(([id,label])=><option key={id} value={id}>{t(label)}</option>)}</select></Row>
+}
+function Stepper({name,title,min,max,step=1,initial}:{name:'uiFontSize'|'chatFontSize'|'zoom';title:string;min:number;max:number;step?:number;initial:number}){
+  const value=usePreferences()[name]??initial;
+  const stepButton=(n:number)=><button type="button" disabled={value+n<min||value+n>max}
+   aria-label={t(n>0?'增大{setting}':'减小{setting}',{setting:t(title)})}
+   onClick={()=>void updatePreferences({[name]:value+n})}>{n>0?'+':'−'}</button>;
+  return <Row title={title}><div className="pref-step">{stepButton(-step)}<output aria-label={t(title)}>{value}{name==='zoom'?'%':' px'}</output>{stepButton(step)}</div></Row>
+}
+export function AppearanceSettings(){
+  const prefs=usePreferences(),{data}=useApp();
+  const sample=data.personas.find((p:any)=>data.characterActivities?.[p.id]?.enabled!==false)??data.personas[0];
+  const reset=()=>updatePreferences({theme:'system',accent:defaultAccent,font:'system',uiFontSize:15,chatFontSize:16,zoom:100,highContrast:false,reducedMotion:false});
+  return <Sheet title="外观与语言" action={<button className="text-button" type="button" onClick={()=>void reset()}>{t('恢复外观默认')}</button>}>
+    <section className="appearance-settings">
+    <div className="theme-grid" role="group" aria-label={t('界面外观')}>
+    {([['system','跟随系统'],['light','浅色'],['dark','深色']] as const).map(([mode,title])=>
+     <button className="theme-option" type="button" key={mode} aria-pressed={(prefs.theme??'system')===mode}
+        onClick={()=>void updatePreferences({theme:mode})}>
+        <span className={'theme-example '+mode} aria-hidden="true">
+          <span className="mini-ui"><i/></span>{mode!=='light'&&<span className="mini-ui night"><i/></span>}
+        </span>
+        <span>{(prefs.theme??'system')===mode&&<Icon name="check" size={16}/>}{t(title)}</span>
+     </button>)}
+    </div>
+    <Row title="强调色"><div className="pref-swatches">
+      {[['#255db9','海蓝'],['#1f647a','湖蓝'],['#5969c9','靛蓝'],['#168477','青绿'],['#b65f86','蔷薇'],['#a77729','琥珀']].map(([accent,name])=>
+        <button key={accent} type="button" title={t(name)} aria-label={t(name)} aria-pressed={accent===prefs.accent} style={{background:accent,color:colorContrast(accent,'#ffffff')>=4.5?'#fff':'#111'}}
+         onClick={()=>void updatePreferences({accent})}>{accent===prefs.accent&&<Icon name="check" size={15}/>}</button>)}
+      <input type="color" aria-label={t('自定义主题色')} title={t('自定义主题色')} value={prefs.accent} onChange={e=>void updatePreferences({accent:e.target.value})}/>
+    </div></Row>
+    <h2>{t('文字与显示')}</h2>
+    <div className="typography-preview">{sample&&<CharacterPortrait persona={sample} className="sample-face"/>}
+      <div><b>{sample?.name??'Echo'}</b> <small>16:45</small><div>{t('还有 15 分钟就出发了，记得带上相机。')}</div></div></div>
+    <div className="type-grid">
+      <Choice name="font" title="字体" items={[['system','系统默认'],['yahei','微软雅黑'],['deng','等线'],['song','宋体']]}/>
+      <Stepper name="zoom" title="整体缩放" min={90} max={130} step={10} initial={100}/>
+      <Stepper name="uiFontSize" title="界面字号" min={13} max={19} initial={15}/>
+      <Stepper name="chatFontSize" title="聊天字号" min={14} max={24} initial={Math.max(16,prefs.uiFontSize??15)}/>
+    </div>
+    <Switch name="highContrast" title="增强界面对比" help="加深分隔线与控件边界。"/>
+    <Switch name="reducedMotion" title="减少动态效果" help="减少界面运动，保留必要的状态反馈。"/>
+    <h2>{t('语言')}</h2><Choice name="language" title="界面语言" items={[['zh-CN','简体中文'],['en','English']]}/>
+    </section>
+  </Sheet>
+}
+export function GeneralSettings(){
+  const {data,openWorkbench,quickEdit}=useApp();
+  return <Sheet title="常规">
+    <Choice name="landing" title="打开 Echo 时" items={[['home','今天'],['last','上次离开的页面'],['chat','伙伴聊天']]}/>
+    {'__TAURI_INTERNALS__' in window&&<><LoginStartup/><Switch name="closeToTray" title="关闭主窗口后留在系统托盘" initial help="保持后台运行，让提醒和计划任务继续执行。"/></>}
+    <h2>{t('快捷键')}</h2><Choice name="shortcut" title="查找功能" items={[['k','Ctrl + K'],['/','Ctrl + /']]}/>
+    <Row title="关闭当前面板"><kbd>Esc</kbd></Row>
+    <h2>{t('我的伙伴')}</h2>
+    {data.personas.map((p:any)=><button className="person-pref" key={p.id} onClick={()=>quickEdit({id:p.id})}>
+      <CharacterPortrait persona={p}/><strong>{p.name}</strong><Icon name="chevron" size={16}/></button>)}
+    <Button secondary onClick={()=>void openWorkbench('personas')}>{t('管理伙伴')}</Button>
+  </Sheet>
+}
+export function ChatPreferences(){
+  const prefs=usePreferences();
+  return <Sheet title="聊天与通知">
+    <Choice title="发送消息" name="sendKey" items={[['enter','Enter'],['ctrl-enter','Ctrl + Enter']]}/>
+    <Switch title="显示消息时间" name="showTime" initial/>
+    <h2>{t('本机提醒')}</h2>
+    <Choice name="alerts" title="通知范围" help="不改变已安排任务的汇报位置。" items={[['off','仅在应用中显示'],['decisions','需要我决定时'],['all','新消息和待处理事项']]}/>
+    {prefs.alerts&&prefs.alerts!=='off'&&<>
+      <Switch name="alertSound" title="通知声音"/>
+      <Switch name="quiet" title="定时免打扰" help="静音期间仍可在应用中查看。"/>
+      {prefs.quiet&&(['quietFrom','quietTo'] as const).map((k,i)=>
+        <Row key={k} title={i?'结束时间':'开始时间'}><input aria-label={t(i?'结束时间':'开始时间')} type="time" value={prefs[k]??(i?'08:00':'22:00')} onChange={e=>{if(e.target.value)void updatePreferences({[k]:e.target.value})}}/></Row>)}
+    </>}
+  </Sheet>
 }

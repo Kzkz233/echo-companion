@@ -13,7 +13,6 @@ import type { Application } from './application.ts';
 import { starterCharacters, starterSourcePrompts, starterStudio } from './starter-content.ts';
 import { refreshStarterDraft, refreshStarterGroup, starterDefaults } from './starter-refresh.ts';
 import { inferenceTasks } from '../../packages/contracts/inference.ts';
-import { defaultPermissions } from '../../packages/kernel/tool-access.ts';
 
 const characters = starterCharacters;
 export const starterVersion = '4.0.0';
@@ -47,7 +46,7 @@ export function registerStarterCharacters(app: Application) {
       input,
       output: z.unknown(),
       permission: 'persona.write',
-      mcp: false,
+      agentTool: false,
       run: (value, _caller, signal) => run(value, signal),
     });
   op('characters.examples.list', z.object({}), () => ({
@@ -161,7 +160,6 @@ export function registerStarterCharacters(app: Application) {
       );
       creating = true;
       try {
-        const toolPermissions = defaultPermissions.filter(permission => app.plugins.characterPermissions().has(permission));
         const catalog = (await app.registry.call(
           'persona.character.catalog',
           {},
@@ -306,6 +304,7 @@ export function registerStarterCharacters(app: Application) {
             },
             features: availableFeatures,
             profileId: value.profileId,
+            followDefault: previous?.followDefault??app.store.get<Record<string,string>>('routes',{})[inferenceTasks.chat]===value.profileId,
             reasoning: 'off',
             routes: {
               ...(availableFeatures.includes('memory') && { [inferenceTasks.query]: value.profileId }),
@@ -340,7 +339,7 @@ export function registerStarterCharacters(app: Application) {
                 reportPrompt: example.handoff,
                 allowedProfileIds: [],
                 workspaces: [{ path: workspace, write: true }],
-                toolPermissions: previous?.configurations.delegation?.toolPermissions ?? toolPermissions,
+                toolPermissions: previous?.configurations.delegation?.toolPermissions,
                 approvals: 'ask',
                 terminal: false,
                 timeoutMinutes: previous?.configurations.delegation?.timeoutMinutes ?? 0,
@@ -355,8 +354,8 @@ export function registerStarterCharacters(app: Application) {
               },
             },
             tasks,
-            independentToolGrants: previous?.independentToolGrants ?? true,
-            toolPermissions:previous?.toolPermissions ?? [...toolPermissions,'delegation.read','delegation.write'],
+            independentToolGrants: previous?.independentToolGrants ?? false,
+            toolPermissions:previous?.toolPermissions ?? [],
             package: {
               id: 'echo-starter-' + example.id,
               version: starterVersion,

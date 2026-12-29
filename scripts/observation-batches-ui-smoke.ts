@@ -46,7 +46,8 @@ try {
     await page.getByRole('button', { name: '配置伙伴', exact: true }).click();
     await page.getByLabel('伙伴人设', { exact: true }).waitFor();
     await page.getByRole('button', { name: '自动化任务', exact: true }).last().click();
-    await page.locator('.task-tabs').getByRole('button', { name: '一起看', exact: true }).click();
+    await page.locator('.task-tabs').getByRole('button', { name: /一起看/ }).click();
+    await page.locator('summary>b').filter({hasText:'画面采样'}).click();
   };
   for (const [count, timeout] of [
     [1, 120],
@@ -70,8 +71,9 @@ try {
   await page.screenshot({ path: join(project, 'test-results/observation-batches-config.png') });
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('tab', { name: '任务', exact: true }).click();
-  await page.getByRole('tab', { name: '自动化', exact: true }).click();
-  await page.locator('.task-record').filter({ hasText: '一起看' }).click();
+  await page.getByRole('tab', { name: '任务安排', exact: true }).click();
+  await page.locator('.board-row').filter({ hasText: '一起看' }).click();
+  await page.getByRole('button',{name:'运行详情',exact:true}).click();
   await page.getByRole('heading', { name: '近期观察', exact: true }).waitFor();
   await page.getByText('当前组图', { exact: true }).waitFor();
   await page.getByText('超时丢弃组数', { exact: true }).waitFor();

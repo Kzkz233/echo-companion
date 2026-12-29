@@ -168,6 +168,7 @@ export class Store {
         )
         .run(id, id);
       this.db.prepare('DELETE FROM messages WHERE conversation_id=?').run(id);
+      this.db.prepare("DELETE FROM documents WHERE namespace='execution-receipts' AND id IN (SELECT id FROM runs WHERE conversation_id=?)").run(id);
       this.db.prepare('DELETE FROM runs WHERE conversation_id=?').run(id);
       this.db.prepare('DELETE FROM bindings WHERE conversation_id=?').run(id);
       this.db.prepare('DELETE FROM conversations WHERE id=?').run(id);
@@ -325,6 +326,9 @@ export class Store {
     const r = this.db.prepare('SELECT data FROM bindings WHERE conversation_id=?').get(id) as
       { data: string } | undefined;
     return r ? JSON.parse(r.data) : undefined;
+  }
+  releaseBinding(conversationId: string, profileId: string) {
+    this.db.prepare("DELETE FROM bindings WHERE conversation_id=? AND json_extract(data,'$.profileId')=? AND json_extract(data,'$.state')='active'").run(conversationId,profileId);
   }
   saveBinding(binding: Binding) {
     this.db

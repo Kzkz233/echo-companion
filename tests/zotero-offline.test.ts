@@ -126,7 +126,7 @@ test('offline reading and reconciliation survive renames, replacement, deletion,
   assert.equal(restored.rows[0].documents[0].documentId, doc.id);
   assert.equal(restored.rows[0].documents[0].sourceState, undefined);
   assert.equal((await browse({ group: 'zotero-archived' })).total, 0);
-  const caller = { kind: 'mcp' as const, permissions: new Set(['zotero.read']) };
+  const caller = { kind: 'agent' as const, permissions: new Set(['zotero.read']) };
   assert.equal(
     (await app.registry.call('zotero.search', { query: 'Recovered' }, caller))[0].knowledge
       .documentId,
@@ -215,7 +215,7 @@ test('legacy files retain their pages while new siblings use the connector vault
     if (url.pathname.endsWith('/collections'))
       return Response.json([item(group, { name: 'Fixture group' })]);
     if (url.pathname.endsWith('/file/view/url'))
-      return new Response(pathToFileURL(supplement).href);
+      return new Response(pathToFileURL(url.pathname.includes('/'+attachment+'/') ? source : supplement).href);
     if (url.pathname.endsWith('/FILEBBBB')) return Response.json(files[1]);
     if (url.searchParams.get('itemType') === 'attachment') return Response.json(files);
     return Response.json([
@@ -247,6 +247,13 @@ test('legacy files retain their pages while new siblings use the connector vault
   assert.equal(receipt.state, 'completed', receipt.error);
   assert.equal((await importFile()).reused, true);
   assert.equal(parser.mock.callCount(), 1);
+  const bind=(attachmentKey:string) => app.registry.call('zotero.link',{items:[{
+    itemKey:paper,attachmentKey,vaultId:'local',documentId:legacy.id,sha256:original.hash
+  }]},internal);
+  await assert.rejects(bind('FILEBBBB'),{code:'zotero_hash'});
+  assert.equal((await bind(attachment)).linked,1);
+  assert.equal((await importFile()).reused,true);
+  assert.equal(parser.mock.callCount(),1);
   const groupView = await browse({ group });
   assert.deepEqual(
     groupView.rows[0].files.map((f: any) => f.status),

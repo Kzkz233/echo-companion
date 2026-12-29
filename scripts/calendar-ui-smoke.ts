@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium } from '@playwright/test';
+import { chromium,expect } from '@playwright/test';
 import { Application } from '../apps/server/application.ts';
 import { serve } from '../apps/server/http.ts';
 import { localDay } from '../packages/kernel/time.ts';
@@ -30,7 +30,9 @@ const errors: string[] = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
   await page.goto(`http://127.0.0.1:${http.port}/?page=agenda#token=${http.token}`);
-  await page.getByRole('heading', { name: '日历与提醒', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '日程', exact: true }).waitFor();
+  await page.locator('.day-plans').getByRole('button',{name:'Movable fixture',exact:true}).waitFor();
+  await page.getByRole('button',{name:'展开日程',exact:true}).click();
   const target = page
     .locator('.calendar-day')
     .filter({ has: page.locator('time[datetime="' + tomorrow + '"]') });
@@ -44,10 +46,47 @@ try {
   await page.getByRole('button', { name: '撤销改期', exact: true }).click();
   await page.getByRole('button', { name: 'Movable fixture', exact: true }).waitFor();
   assert.equal(app.store.document<any>('agenda', item.id).date, today);
+  // A DOM modal cannot cover the Windows Snap child HWND. Verify the native
+  // registration itself, including nested confirmation and a cancelled edit.
+  await page.addInitScript({content:`
+    window.__ECHO_WINDOW_CHROME__ = true;
+    const currentWindow = {label:'main'};
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {unregisterListener(){}};
+    let handler = 0;
+    window.__TAURI_INTERNALS__ = {
+      metadata:{currentWindow,currentWebview:currentWindow},
+      transformCallback:()=>++handler,
+      unregisterCallback(){},
+      async invoke(method,args){
+        if(method==='connection')return JSON.parse(sessionStorage.getItem('echo.connection'));
+        if(method==='plugin:window|is_maximized')return false;
+        if(method==='window_chrome_update'){window.lastSnap=args.bounds;return true}
+        if(method==='plugin:event|listen')return ++handler;
+        return null;
+      }
+    };
+  `});
+  await page.reload();
+  const snapWidth=()=>page.evaluate(()=>(window as any).lastSnap?.width??0);
+  await expect.poll(snapWidth).toBeGreaterThan(0);
+  await page.getByRole('button',{name:'新建日程'}).click();
+  await expect.poll(snapWidth).toBe(0);
+  await page.locator('.event-sheet .field input').first().fill('A draft');
+  await page.keyboard.press('Escape');
+  const nested=page.locator('.confirm-dialog[open]');
+  await expect(nested).toBeVisible();
+  await nested.getByRole('button',{name:'取消'}).click();
+  await expect(nested).toHaveCount(0);
+  await expect(page.locator('.event-sheet')).toBeVisible();
+  expect(await snapWidth()).toBe(0);
+  await page.keyboard.press('Escape');
+  await nested.getByRole('button',{name:'放弃修改并离开'}).click();
+  await expect.poll(snapWidth).toBeGreaterThan(0);
   assert.deepEqual(errors, []);
   const report = {
     calendarDrag: true,
     undo: true,
+    modalSnapGuard: true,
     errors: 0,
   };
   await writeFile(join(project, 'test-results/calendar-ui.json'), JSON.stringify(report, null, 2));

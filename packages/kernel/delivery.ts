@@ -36,7 +36,10 @@ type Receipt = {
 };
 const isLocalTarget = (id:string) => id === 'core.chat' || id === 'avatar.bubble';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-export function defaultOutputTargets(targets: DeliveryPlan['targets'], source: string, bubble = false, sources = [source]) {
+export function defaultOutputTargets(targets: DeliveryPlan['targets'], _source: string, bubble = false, _sources?:string[]) {
+  return targets.filter(t=>t.selectable!==false && (t.id==='core.chat'||(bubble&&t.id==='avatar.bubble'))).map(t=>t.id);
+}
+export function migratedOutputTargets(targets: DeliveryPlan['targets'], source:string, bubble=false,sources=[source]) {
   return targets.filter(target => target.id === 'core.chat' || (bubble && target.id === 'avatar.bubble') ||
     target.legacySources.includes('*') || sources.some(s => target.legacySources.includes(s))).map(target => target.id);
 }

@@ -1,0 +1,16 @@
+{
+  "id": "worker-agy",
+  "name": "Antigravity worker",
+  "description": "Use the locally installed Antigravity CLI and its signed-in account for tasks.",
+  "version": "0.26.8",
+  "dependencies": [],
+  "permissions": [
+    "inference.provide",
+    "inference.contribute"
+  ],
+  "settings": [],
+  "views": [],
+  "apiVersion": 1,
+  "package": "@echo/worker-agy",
+  "category": "Tasks and execution"
+}

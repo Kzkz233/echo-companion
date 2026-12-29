@@ -37,6 +37,7 @@ const config = z.object({
 });
 const reference = z.object({
   itemKey: key,
+  attachmentKey: key,
   vaultId: id,
   documentId: id,
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -161,7 +162,31 @@ export function zoteroPlugin(
       };
     });
   }
-  async function verifyLegacy(
+  async function original(server:string,file:Item,signal:AbortSignal){
+    const location = new URL(await call('items/' + file.key + '/file/view/url', signal));
+    invariant(
+      location.protocol === 'file:' && !location.host,
+      'zotero_file',
+      '附件尚未下载到本机。',
+    );
+    const path = fileURLToPath(location);
+    const hash = createHash('sha256'),
+      checksum = createHash('md5');
+    for await (const chunk of createReadStream(path, { signal })) {
+      hash.update(chunk);
+      checksum.update(chunk);
+    }
+    const sourceMd5 = checksum.digest('hex');
+    invariant(
+      !file.data.md5 || String(file.data.md5).toLowerCase() === sourceMd5,
+      'zotero_changed',
+      '本机附件与目录不一致，请先同步 Zotero。',
+    );
+    invariant(server === scope(), 'zotero_changed', '文献库连接已改变');
+    const sha256 = hash.digest('hex');
+    return {path,sourceMd5,sha256};
+  }
+  async function resolveUnboundSources(
     server: string,
     links: LinkedEntry[],
     attachments: Item[],
@@ -294,7 +319,7 @@ export function zoteroPlugin(
         const old =
           previous ??
           (await legacyDirectory(store, server, links, (vault, ids) =>
-            files.entries.titles(vault, ids, { kind: 'mcp' }),
+            files.entries.titles(vault, ids, { kind: 'agent' }),
           ));
         signal.throwIfAborted();
         invariant(server === scope() && inFlight === request, 'zotero_changed', '文献库连接已改变');
@@ -343,7 +368,7 @@ export function zoteroPlugin(
       if (saved) remember(server, saved);
       else if (store.document<Catalog>('zotero-catalog', server)) {
         const old = await legacyDirectory(store, server, allLinks(server), (v, ids) =>
-          files.entries.titles(v, ids, { kind: 'mcp' }),
+          files.entries.titles(v, ids, { kind: 'agent' }),
         );
         invariant(server === scope(), 'zotero_changed', '文献库连接已改变');
         if (!cached) remember(server, old);
@@ -395,12 +420,13 @@ export function zoteroPlugin(
               }
             },
             data.baselines,
-            (refs, attachments) => verifyLegacy(server, refs, attachments, signal),
+            (refs, attachments) => resolveUnboundSources(server, refs, attachments, signal),
           );
           invariant(server === scope(), 'zotero_changed', '文献库连接已改变');
           return {
             ...rows,
             importDestination: 'Zotero 文献库',
+            batchLabel:'PDF 待入库',
             knowledgeScopes: knowledge
               .vaults()
               .filter((vault) =>
@@ -440,27 +466,7 @@ export function zoteroPlugin(
             'zotero_attachment',
             '请选择文献下由 Zotero 存储的 PDF 附件。',
           );
-          const location = new URL(await call('items/' + v.attachment + '/file/view/url', signal));
-          invariant(
-            location.protocol === 'file:' && !location.host,
-            'zotero_file',
-            '附件尚未下载到本机。',
-          );
-          const path = fileURLToPath(location);
-          const hash = createHash('sha256'),
-            checksum = createHash('md5');
-          for await (const chunk of createReadStream(path, { signal })) {
-            hash.update(chunk);
-            checksum.update(chunk);
-          }
-          const sourceMd5 = checksum.digest('hex');
-          invariant(
-            !file.data.md5 || String(file.data.md5).toLowerCase() === sourceMd5,
-            'zotero_changed',
-            '本机附件与目录不一致，请先同步 Zotero。',
-          );
-          invariant(serverId === scope(), 'zotero_changed', '文献库连接已改变');
-          const sha256 = hash.digest('hex');
+          const {path,sourceMd5,sha256}=await original(serverId,file,signal);
           const linked = await localLinks(serverId);
           const available = linked.filter(
             (r) =>
@@ -761,8 +767,12 @@ export function zoteroPlugin(
         async ({ items }, s) => {
           const serverId = scope();
           const catalog = store.document<Catalog>('zotero-catalog', serverId);
+          const directory=store.document<Directory>('zotero-directory',serverId);
+          const verified:Reference[]=[];
           for (const row of items as Reference[]) {
             s.throwIfAborted();
+            const file=directory?.attachments.find(f=>f.key===row.attachmentKey&&f.data.parentItem===row.itemKey);
+            invariant(file&&storedPDF(file),'zotero_attachment','附件与题录不匹配，请先更新目录。');
             invariant(
               catalog && Object.hasOwn(catalog.members, row.itemKey),
               'zotero_item',
@@ -772,18 +782,23 @@ export function zoteroPlugin(
             invariant(
               db
                 .prepare(
-                  'SELECT 1 FROM entries WHERE id=? AND source_hash=? UNION SELECT 1 FROM entry_attachments WHERE entry_id=? AND object_hash=?',
+                  'SELECT 1 FROM entries WHERE id=? AND source_hash=? AND length(trim(body))>0',
                 )
-                .get(row.documentId, row.sha256, row.documentId, row.sha256),
+                .get(row.documentId, row.sha256),
               'zotero_hash',
               '知识条目原件指纹不匹配',
             );
+            const {sourceMd5,sha256}=await original(serverId,file,s);
+            invariant(sha256===row.sha256,'zotero_hash','附件内容与知识页原件不一致。');
+            verified.push({...row,sourceMd5,sourceName:file.data.filename,sourceMtime:file.data.mtime,sourceVersion:file.version});
           }
+          s.throwIfAborted();
+          invariant(scope()===serverId&&store.document<Directory>('zotero-directory',serverId)?.syncedAt===directory?.syncedAt,'zotero_changed','目录已变化，请刷新后重试。');
           store.transaction(() => {
-            for (const row of items as Reference[])
+            for (const row of verified)
               store.put(
                 'zotero-references',
-                JSON.stringify([serverId, row.itemKey, row.vaultId, row.documentId, row.sha256]),
+                JSON.stringify([serverId, row.itemKey, row.vaultId, row.attachmentKey, row.sha256]),
                 { ...row, serverId },
               );
           });

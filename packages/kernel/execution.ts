@@ -5,19 +5,20 @@ import {
   type ExecutionUpdate,
 } from '../contracts/execution.ts';
 import type { Store } from './store.ts';
+import {summarize,type OperationProof} from './execution-evidence.ts';
 import type { Events } from './events.ts';
 
 // Coalesce native deltas rather than making one database write or UI event per token.
 export class ExecutionLedger {
   private pending = new Map<string, ExecutionItem>();
   private timer?: ReturnType<typeof setTimeout>;
-  private runs = new Map<string, { conversationId: string; items: Map<string, ExecutionItem> }>();
+  private runs = new Map<string, { conversationId: string; items: Map<string, ExecutionItem>;receipts:OperationProof[];omitted:number }>();
   constructor(
     readonly store: Store,
     readonly events: Events,
   ) {}
   open(runId: string, conversationId: string) {
-    this.runs.set(runId, { conversationId, items: new Map() });
+    this.runs.set(runId, { conversationId, items: new Map(),receipts:[],omitted:0 });
   }
   update(runId: string, input: ExecutionUpdate) {
     const active = this.runs.get(runId);
@@ -65,8 +66,21 @@ export class ExecutionLedger {
     for (const [runId, conversationId] of changed)
       this.events.emit('run.items.changed', { runId, conversationId });
   }
+  confirmed(runId:string, receipt:Omit<OperationProof,'at'|'count'>) {
+    const run=this.runs.get(runId);
+    if(!run||!/^[-a-zA-Z0-9_. ]{1,70}$/.test(receipt.name))return;
+    const found=run.receipts.findIndex(r=>r.name===receipt.name);
+    const count=found>=0?run.receipts.splice(found,1)[0].count+1:1;
+    run.receipts.unshift({...receipt,count,at:new Date().toISOString()});
+    if(run.receipts.length>8)run.omitted+=run.receipts.pop()!.count;
+  }
   finish(runId: string, state: 'succeeded' | 'failed' | 'cancelled' | 'unknown') {
     const active = this.runs.get(runId);
+    // Freeze observations before UI cleanup closes in-progress entries.
+    if(active){
+      const proof=summarize(active.items.values(),active.receipts,active.omitted);
+      if(proof)this.store.put('execution-receipts',runId,proof);
+    }
     for (const item of active?.items.values() ?? [])
       if (item.state === 'running')
         this.update(runId, { ...item, state: state === 'succeeded' ? 'completed' : state });

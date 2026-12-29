@@ -1,3 +1,4 @@
+import type { DecisionQueue } from './decision-queue.ts';
 import { MessageTime, useMessageNow } from './message-time.tsx';
 import { messageDay } from './message-time-format.ts';
 import { modelDisplayName } from '../../../packages/contracts/model-services.ts';
@@ -16,6 +17,7 @@ import {
 } from '../../../packages/contracts/index.ts';
 import { rpc } from './client.ts';
 import { Button, EmptyState, Icon, useConfirm } from './ui.tsx';
+import { useApp } from './workbench-context.ts';
 import { ConversationInteractions } from './host-interactions.tsx';
 import { ReasoningSelect } from './reasoning-select.tsx';
 import { AttachmentControls, MessageAttachments, ReplyImageView, useChatAttachments } from './chat-attachments.tsx';
@@ -34,6 +36,8 @@ function MessageImage({ raw }: { raw: unknown }) {
 function DialogueMessages({ openSession, messages, name, persona, failedRuns, partLimits, timezone, now }: {
   openSession?: () => void; messages: Message[]; name: string; persona?: Persona; failedRuns: Record<string, string>; partLimits: ReadonlyMap<string, number>; timezone?: string; now: Date;
 }) {
+  const {showTime:timestamps}=usePreferences();
+  const {beginTask}=useApp();
   return messages.map((message, index) => {
     const date = new Date(message.createdAt);
     const previous = index ? new Date(messages[index - 1].createdAt) : undefined;
@@ -44,7 +48,7 @@ function DialogueMessages({ openSession, messages, name, persona, failedRuns, pa
     if (!limit) return null;
     const title = typeof message.meta.replyTitle === 'string' ? message.meta.replyTitle : undefined;
     return <Fragment key={message.id}>
-      {showTime && <MessageTime className="dialogue-time" at={message.createdAt} timezone={timezone} now={now} />}
+      {timestamps!==false && showTime && <MessageTime className="dialogue-time" at={message.createdAt} timezone={timezone} now={now} />}
       <article className={'dialogue-delivery ' + (user ? 'outgoing' : 'incoming')} aria-label={user ? t('你') : name}>
         {!user && <CharacterPortrait className="dialogue-avatar" persona={persona} />}
         {parts.slice(0, limit).map((part, partIndex) => <div className="dialogue-bubble" key={partIndex}>
@@ -54,6 +58,7 @@ function DialogueMessages({ openSession, messages, name, persona, failedRuns, pa
           </>}
           <Suspense fallback={<span>{part}</span>}><Markdown text={part} /></Suspense>
           {message.role === 'assistant' && partIndex === parts.length - 1 && <MessageImage raw={message.meta.image} />}
+          {persona?.id&&partIndex===parts.length-1&&part.trim()&&<button type="button" className="turn-to-task" onClick={()=>beginTask(persona.id,parts.join('\n'))} title={t('转为任务')} aria-label={t('转为任务')}><Icon name="scheduler" size={15}/></button>}
         </div>)}
         {user && (typeof message.meta.inputError === 'string' || message.runId && failedRuns[message.runId]) && <small className="dialogue-error" role="status">
           {t('执行失败')} · {String(message.meta.inputError ?? failedRuns[message.runId!])}
@@ -86,6 +91,7 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
   const appearance = usePreferences();
   const now = useMessageNow();
   const timezone = data.clock?.timezone;
+  const {openCenter, decisions}=useApp()??{};
   const dialogue = surface === 'dialogue';
   managedSettings ||= (data.workSessions ?? []).some((work: any) => work.conversationId === fixedConversationId && work.origin.type !== 'delegation');
   const fullSession = surface === 'session';
@@ -134,10 +140,10 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
   const workSession = (data.workSessions ?? []).find((work: any) => work.conversationId === selected);
   const inferenceSession = workSession?.execution === 'inference';
   const persona = data.personas.find((p: Persona) => p.id === conversation?.personaId);
+  const ask = dialogue && persona && (decisions as DecisionQueue | undefined)?.requests.find(
+    request => request.conversationId ? request.conversationId === selected : request.personaId === persona.id,
+  );
   const inactive = data.characterActivities?.[conversation?.personaId]?.enabled === false;
-  const managed =
-    ['main', 'worker', 'group-member'].includes(conversation?.kind ?? '') ||
-    data.characters?.some((role: any) => role.mainConversationId === selected);
   const visibleMessages = useMemo(() => fullSession || dialogue ? messages : messages.filter((message) =>
     localChat(message.meta.delivery as DeliveryPlan | undefined),
   ), [messages, fullSession, dialogue]);
@@ -560,8 +566,8 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
                 {t('开始一段对话')}
                 <Icon name="arrow" size={16} />
               </Button>
-              <Button secondary onClick={() => setPage('backends')}>
-                {t('配置模型服务')}
+              <Button secondary onClick={() => setPage('personas')}>
+                {t('我的伙伴')}
               </Button>
             </div>
           </div>
@@ -1002,14 +1008,21 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
             <div className="chat-composer-area">
               {inferenceSession ? <ConversationStatus key={selected} run={statusRun}
                 limit={typeof statusRun?.meta.contextLimit === 'number' ? statusRun.meta.contextLimit : undefined} /> : <>
-              <ConversationInteractions key={selected} id={selected} act={act} openSession={dialogue ? openSession : undefined} />
+              {dialogue ? (ask&&('interactionId' in ask.target ?
+                <ConversationInteractions single key={ask.target.interactionId} id={ask.target.conversationId} focusId={ask.target.interactionId} act={act}/>
+                :<button className="partner-request" onClick={()=>openCenter('approvals',ask.target)}>
+                <CharacterPortrait className="dialogue-avatar" persona={persona}/>
+                <span><strong>{ask.title || t('查看请求')}</strong>
+                  <small>{t('请在卡片中操作，聊天回复不会提交决定。')}</small></span>
+                <b>{t(ask.action)}</b><Icon name="chevron" size={16}/>
+              </button>)):<ConversationInteractions key={selected} id={selected} act={act} />}
               {!backend ? (
                 <div className="composer-warning">
                   {t('请在伙伴配置中选择语言模型。')}
                   <button
                     className="text-button"
                     onClick={() =>
-                      managed && editRole && persona ? editRole(persona, 3) : setPage('backends')
+                      editRole && persona ? editRole(persona, 3) : setPage('personas')
                     }
                   >
                     {t('前往配置')} <Icon name="arrow" size={13} />
@@ -1123,7 +1136,7 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
                   ref={input}
                   disabled={inactive}
                   aria-label={t('聊天消息')}
-                  title={t('Enter 发送') + ' · ' + t('Shift + Enter 换行')}
+                  title={t(appearance.sendKey==='ctrl-enter'?'Ctrl + Enter 发送':'Enter 发送') + ' · ' + t('Shift + Enter 换行')}
                   aria-describedby={'composer-help-' + selected}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
@@ -1142,6 +1155,7 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
                   onKeyDown={(e) => {
                     if (
                       e.key === 'Enter' &&
+                      (appearance.sendKey!=='ctrl-enter'||e.ctrlKey||e.metaKey) &&
                       !e.shiftKey &&
                       !e.nativeEvent.isComposing &&
                       e.nativeEvent.keyCode !== 229
@@ -1154,7 +1168,7 @@ export function ChatView({ data, act, setPage, openTask, fixedConversationId, ed
                   rows={dialogue ? 1 : 2}
                 />
                 <span className="visually-hidden" id={'composer-help-' + selected}>
-                  {t('Enter 发送')} · {t('Shift + Enter 换行')}
+                  {t(appearance.sendKey==='ctrl-enter'?'Ctrl + Enter 发送':'Enter 发送')} · {t('Shift + Enter 换行')}
                 </span>
                 <div className="composer-footer">
                   <div className="composer-controls">

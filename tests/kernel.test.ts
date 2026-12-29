@@ -45,7 +45,7 @@ test('a standalone extension is discovered, permission checked and disposed', as
     app.registry.call('settings.save', { pluginId: 'hello', value: { unknown: true } }, internal),
   );
   await assert.rejects(
-    app.registry.call('hello.greet', { name: 'Echo' }, { kind: 'mcp', permissions: new Set() }),
+    app.registry.call('hello.greet', { name: 'Echo' }, { kind: 'agent', permissions: new Set() }),
     /权限/,
   );
   await app.plugins.disable('hello');
@@ -74,7 +74,7 @@ test('registry validates inputs and permissions before executing', async () => {
     description: '',
     owner: 'test',
     permission: 'write',
-    mcp: true,
+    agentTool: true,
     input: z.object({ n: z.number() }),
     output: z.number(),
     run: ({ n }) => {
@@ -83,7 +83,7 @@ test('registry validates inputs and permissions before executing', async () => {
     },
   });
   await assert.rejects(
-    registry.call('test.add', { n: 1 }, { kind: 'mcp', permissions: new Set() }),
+    registry.call('test.add', { n: 1 }, { kind: 'agent', permissions: new Set() }),
     /需要权限/,
   );
   await assert.rejects(registry.call('test.add', { n: 'x' }, internal));

@@ -429,15 +429,13 @@ test('group turns retain speaker attribution and use shared context without priv
   assert(!nextInput.includes('Shared project'));
 });
 
-test('delegation honors role permission, deduplicates requests, returns a result and rejects unscoped MCP writes', async (t) => {
+test('delegation honors role permission, deduplicates requests, returns a result and rejects agent calls outside an active turn', async (t) => {
   const app = await setup(t);
   const backend = new FakeBackend();
   backend.responder = async (request) => {
     assert.equal(request.permissions?.codex.sandbox, 'read-only');
-    assert.match(request.messages[0].text, /WORKER_TEMPLATE[\s\S]*delegation_checkpoint/);
-    assert.match(request.messages[0].text, /Synthetic chief/);
-    assert.doesNotMatch(request.messages[0].text, /authority=/);
-    assert(request.messages.some((m) => m.context === 'turn' && m.text.includes('authority=')));
+    assert.match(request.messages[0].text,/WORKER_TEMPLATE/);
+    assert.doesNotMatch(JSON.stringify(request.messages),/Synthetic chief|delegation_checkpoint|authority=/);
     assert.match(request.messages.at(-1)!.text, /验收要求/);
     assert.doesNotMatch(request.messages.at(-1)!.text, /WORKER_TEMPLATE/);
     return { text: 'Verified synthetic deliverable' };
@@ -480,10 +478,10 @@ test('delegation honors role permission, deduplicates requests, returns a result
   };
   await assert.rejects(
     app.registry.call('delegation.request', request, {
-      kind: 'mcp',
+      kind: 'agent',
       permissions: new Set(['delegation.write']),
     }),
-    /凭据/,
+    {code:'delegation_authority'},
   );
   const task = await call('delegation.request', request);
   await until(() => app.store.document<any>('delegated-tasks', task.id)?.state === 'completed');

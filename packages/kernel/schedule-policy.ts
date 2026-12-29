@@ -18,7 +18,7 @@ export function dailyFields(modes: string[] = ['daily']): AutomationField[] {
 export function missedFields(window = true, modes?: string[]): AutomationField[] {
   const when = modes ? [{key:'mode', value:modes}] : [];
   return [
-    { key: 'missedPolicy', label: '错过执行时间时', kind: 'select', ...(modes && { when }),
+    { key: 'missedPolicy', label: '错过执行时间时', kind: 'select', allowEmpty:false, ...(modes && { when }),
       options: missedPolicy.options.map(value => ({ value, label: missedLabels[value] })) },
     ...(window ? [{ key: 'validMinutes', label: '最多延迟（分钟）', kind: 'number' as const,
       min: 1, max: 525600, when: [...when, { key: 'missedPolicy', value: 'valid' }] }] : []),

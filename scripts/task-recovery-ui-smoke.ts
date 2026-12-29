@@ -28,7 +28,7 @@ app.capabilities.provide({
   return {result:{state:'delivered'}};
 });
 app.router.backends.set('api', {kind:'api',
-  checkConnection:async () => {checks++; return {ok:true,verified:'upstream'};},
+  listModels:async () => { checks++; return [{id:'synthetic', label:'Fixture model'}]; },
   generate:async req => {
     if (req.replyTargets?.length) {
       reports.push(req.replyTargets);
@@ -38,7 +38,7 @@ app.router.backends.set('api', {kind:'api',
     calls++;
     if (!ready) throw Error('上下文压缩失败：ECONNRESET');
     const job = app.reviews.jobs().find(job => job.state === 'running')!;
-    const caller = {kind:'mcp' as const,...req.principal!,permissions:new Set(['review.read','review.write'])};
+    const caller = {kind:'agent' as const,...req.principal!,permissions:new Set(['review.read','review.write'])};
     for (let n=job.nextPacket; n<job.packets.length; n++) {
       await app.registry.call('review.readMaterial',{jobId:job.id},caller);
       await app.registry.call('review.checkpoint',{jobId:job.id,packetIndex:n,candidates:[]},caller);
@@ -66,7 +66,21 @@ try {
   await page.goto('http://127.0.0.1:'+http.port+'/?workspace=true&page=automation#token='+http.token);
   await page.getByRole('button',{name:/Fixture review/}).click();
   const card = page.locator('article').filter({has:page.getByRole('button',{name:'从断点续跑'})});
-  await expect(card.getByText('上下文压缩 · 网络连接中断')).toBeVisible();
+  await expect(card.getByText('上下文压缩 · 无法连接模型服务')).toBeVisible();
+  const mode=card.getByLabel('续跑方式');
+  await mode.selectOption('completion');
+  const update=(patch:any)=>{
+    const row=app.reviews.jobs().find(j=>j.id===job.id)!;
+    app.store.put('review-jobs',job.id,{...row,...patch});
+    app.events.emit('review.updated',{id:job.id});
+  };
+  update({policy:{...job.policy,report:false},recoveryMode:'completion'});
+  await expect(mode).toHaveValue('default');
+  await expect(mode.locator('option[value="completion"]')).toHaveCount(0);
+  update({policy:job.policy,recoveryMode:'history'});
+  await expect(card.getByText('历史补整理 · 不更新当前关切，不发送汇报')).toBeVisible();
+  update({recoveryMode:undefined});
+  await expect(mode).toHaveValue('default');
   const count=calls;
   await card.getByRole('button',{name:'检查模型连接'}).click();
   await expect(card.getByRole('status')).toContainText('已连通模型目录');

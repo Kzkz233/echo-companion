@@ -44,7 +44,7 @@ export class WorkSessions {
       .map(row => {
         const conversation = this.router.store.conversation(row.conversationId);
         const pending = this.router.interactions.list(row.conversationId);
-        return { ...row, state: row.state === 'running' && pending.length ? 'waiting' : row.state,
+        return { ...row, state: row.state === 'running' && pending.length ? 'waiting' as const : row.state,
           failure: row.error ? describeFailure(this.router.store, row.error, 'execution',row.profileId) : undefined,
           compaction: conversation ? conversationCompaction(this.router.store, conversation) : undefined,
           permissions: conversation?.permissions };
@@ -116,9 +116,29 @@ export class WorkSessions {
       'work_timeout', '执行时限必须为非负整数。');
     const deadline = new AbortController();
     const clock = input.timeoutMs ? new Clock() : undefined;
-    // Clock segments long waits so the native timer cannot overflow into an immediate abort.
-    if (clock) clock.at('deadline', Date.now() + input.timeoutMs!,
-      () => deadline.abort(new DOMException('Task execution deadline exceeded', 'TimeoutError')));
+    // A pending user decision is not execution. Count concurrent prompts once,
+    // resume only after the last one closes, and never reset the spent budget.
+    let unsubscribe: (()=>void)|undefined;
+    if(clock){
+      const conversationId=this.router.store.document<WorkSession>('work-sessions',input.id)?.conversationId;
+      let remaining=input.timeoutMs!, started=performance.now(), paused=false;
+      const arm=()=>clock.at('deadline',Date.now()+remaining,
+        ()=>deadline.abort(new DOMException('Task execution deadline exceeded','TimeoutError')));
+      arm();
+      unsubscribe=this.router.events.subscribe(e=>{
+        if(!conversationId||e.type!=='interaction.changed'||e.data.conversationId!==conversationId)return;
+        const waiting=this.router.interactions.list(conversationId).length>0;
+        if(waiting===paused)return;
+        paused=waiting;
+        if(waiting){
+          remaining=Math.max(0,remaining-(performance.now()-started));
+          clock.cancel('deadline');
+        }else{
+          started=performance.now();
+          arm();
+        }
+      });
+    }
     try {
       return await this.execute(input.id, clock ? AbortSignal.any([signal, deadline.signal]) : signal, async (row, life) => {
         invariant(row.execution !== 'inference', 'work_execution', '此子任务由来源自动化任务执行。');
@@ -139,6 +159,7 @@ export class WorkSessions {
         }
       });
     } finally {
+      unsubscribe?.();
       await clock?.close();
     }
   }

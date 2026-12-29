@@ -1,3 +1,4 @@
+import {ExecutionProof} from './execution-proof.tsx';
 import { AppTime, MessageTime, useMessageNow } from './message-time.tsx';
 import { lazy, useEffect, useState } from 'react';
 import { rpc } from './client.ts';
@@ -192,11 +193,13 @@ export function DelegationView({
   personaId,
   setPage,
   selectedTaskId,
+  initialGoal='',
+  onCreated,
   detailOnly = false,
 }: any) {
   const [tasks, setTasks] = useState<any[]>([]),
     [current, setCurrent] = useState(''),
-    [goal, setGoal] = useState(''),
+    [goal, setGoal] = useState<string>(initialGoal),
     [previousTask, setPreviousTask] = useState(''),
     [acceptance, setAcceptance] = useState(''),
     [configuration, setConfiguration] = useState<any>(),
@@ -207,9 +210,9 @@ export function DelegationView({
     [contextMode, setContextMode] = useState('continue');
   const [workspace, setWorkspace] = useState(''),
     [write, setWrite] = useState(false),
-    [terminal, setTerminal] = useState(false),
+    [terminal, setTerminal] = useState<boolean>(),
     [fullAccess, setFullAccess] = useState(false);
-  const [tools, setTools] = useState<string[]>([]),
+  const
     [reasoning, setReasoning] = useState('inherit'),
     [instructions, setInstructions] = useState('');
   const [extraRoots, setExtraRoots] = useState<{ path: string; write: boolean }[]>([]);
@@ -232,7 +235,6 @@ export function DelegationView({
       setProfileId(policy.selectionMode === 'fixed' ? policy.fixedProfileId : '');
       setReasoning(policy.defaultReasoning ?? 'inherit');
       setWorkspace(policy.workspaces[0]?.path ?? '');
-      setTools((policy.toolPermissions ?? []).filter((p: string) => p.endsWith('.read')));
       setTimeoutMinutes(policy.timeoutMinutes ?? 0);
     });
     const handler = (e: any) => {
@@ -257,6 +259,7 @@ export function DelegationView({
   const allowedProfiles = data.profiles.filter(
     (p: any) => p.id === mainProfile || configuration?.allowedProfileIds.includes(p.id),
   );
+  const sandboxed=!!allowedProfiles.find((p:any)=>p.id===(profileId||mainProfile))?.executor?.capabilities?.nativeSandbox;
   const canChooseFull =
     configuration?.allowFullAccess &&
     configuration.approvals !== 'deny' &&
@@ -277,7 +280,7 @@ export function DelegationView({
     <div className="delegation-workspace">
       {!detailOnly && (
         <>
-          <h1>{t('手动委派子任务')}</h1>
+          <h1>{data.personas.find((p:any)=>p.id===personaId)?.name} · {t('手动委派')}</h1>
           <details className="card" open>
             <summary>{t('任务目标')}</summary>
             <label className="field">
@@ -296,6 +299,7 @@ export function DelegationView({
                 onChange={(e) => setAcceptance(e.target.value)}
               />
             </label>
+            <details className="board-log"><summary>{t('本次执行设置')}</summary>
             {tasks.length>0 && <label className="field">
               <span>{t('前置任务')}</span>
               <select value={previousTask} onChange={e=>setPreviousTask(e.target.value)}>
@@ -320,8 +324,7 @@ export function DelegationView({
               onChange={setReasoning}
               profileId={profileId || mainProfile}
             />
-            <details className="card">
-              <summary>{t('本次执行设置')}</summary>
+
               <label className="field">
                 <span>{t('本次执行时限（分钟）')}</span>
                 <input
@@ -340,7 +343,7 @@ export function DelegationView({
                   disabled={configuration?.approvals === 'deny'}
                   onChange={(e) => {
                     setWrite(e.target.checked);
-                    if (!e.target.checked) setTerminal(false);
+                    if (!e.target.checked&&!sandboxed) setTerminal(undefined);
                   }}
                 />
                 {t('本次允许修改文件')}
@@ -359,8 +362,8 @@ export function DelegationView({
                 <label className="inline-toggle">
                   <input
                     type="checkbox"
-                    checked={terminal}
-                    disabled={!write || configuration.approvals === 'deny'}
+                    checked={configuration.approvals==='ask'&&(sandboxed||write)&&(terminal??sandboxed)}
+                    disabled={(!sandboxed&&!write) || configuration.approvals === 'deny'}
                     onChange={(e) => setTerminal(e.target.checked)}
                   />
                   {t('本次请求终端命令')}
@@ -411,42 +414,7 @@ export function DelegationView({
                     );
                   })}
               </fieldset>
-              <fieldset className="automation-options">
-                <legend>{t('本次应用工具权限')}</legend>
-                {(configuration?.toolPermissions ?? []).map((permission: string) => {
-                  const item = data.mcpPermissionCatalog.find(
-                    (p: any) => p.permission === permission,
-                  );
-                  const owners = item?.owners
-                    .map((id: string) =>
-                      t(data.plugins.find((p: any) => p.id === id)?.name ?? '共享模块'),
-                    )
-                    .join(' · ');
-                  return (
-                    <label className="inline-toggle" key={permission}>
-                      <input
-                        type="checkbox"
-                        checked={tools.includes(permission)}
-                        onChange={(e) =>
-                          setTools(
-                            e.target.checked
-                              ? [...tools, permission]
-                              : tools.filter((p) => p !== permission),
-                          )
-                        }
-                      />
-                      {owners} ·{' '}
-                      {t(
-                        permission.endsWith('.read')
-                          ? '读取'
-                          : permission.endsWith('.write')
-                            ? '修改'
-                            : '调用',
-                      )}
-                    </label>
-                  );
-                })}
-              </fieldset>
+
               <label className="field">
                 <span>{t('子任务补充指引')}</span>
                 <textarea
@@ -455,7 +423,6 @@ export function DelegationView({
                   onChange={(e) => setInstructions(e.target.value)}
                 />
               </label>
-            </details>
             <div className="form-grid">
               <label className="field">
                 <span>{t('持续方式')}</span>
@@ -478,6 +445,7 @@ export function DelegationView({
               value={contextOptions}
               onChange={setContextOptions}
             />
+            </details>
             <Button
               disabled={
                 data.characterActivities?.[personaId]?.enabled === false ||
@@ -499,11 +467,11 @@ export function DelegationView({
                       projectDirectory: workspace,
                       write,
                       fullAccess: canChooseFull && fullAccess ? true : undefined,
-                      terminal,
+                      terminal: (sandboxed||write)?terminal:undefined,
                       reasoning,
                       timeoutMinutes,
                       prompt: instructions,
-                      toolPermissions: tools,
+
                       workspaces: extraRoots
                         .filter((r) => r.path !== workspace)
                         .map((r) => ({ ...r, write: write && r.write })),
@@ -511,6 +479,7 @@ export function DelegationView({
                     lifetime,
                     contextMode,
                   });
+                  if(onCreated){onCreated(task.id);return}
                   setCurrent(task.id);
                   setGoal('');
                   setAcceptance(''); setPreviousTask('');
@@ -521,7 +490,7 @@ export function DelegationView({
               {t('委派子任务')}
             </Button>
           </details>
-          <div className="task-tabs">
+          {!onCreated&&<div className="task-tabs">
             {[...tasks].sort((a,b)=>{
               const order=(row:any)=>['unknown','waiting','failed'].includes(row.state)?0:
                 row.state==='completed' && row.acceptanceStatus==='pending'?1:['queued','running'].includes(row.state)?2:3;
@@ -535,19 +504,22 @@ export function DelegationView({
                 {task.goal.slice(0, 36)} · {t(task.waitingForInputs?'等待前置任务':states[task.state])}
               </button>
             ))}
-          </div>
+          </div>}
         </>
       )}
       {task && (
         <section className="card">
           <div className="row">
             <h2>{task.goal}</h2>
-            <span className="state-pill">{t(states[task.state])}</span>
+            <span className="state-pill">{t(task.state==='completed'?'已执行':states[task.state])}</span>
+            {task.state==='completed'&&<span className="state-pill">{t(task.acceptanceStatus==='accepted'?'验收通过':task.acceptanceStatus==='needs-work'?'需要返工':'待验收')}</span>}
           </div>
           <p>{task.acceptance}</p>
+          <ExecutionProof proof={task.proof}/>
           {task.dependsOn?.map((key:string)=><Button key={key} secondary onClick={()=>setCurrent(key)}>
             {t('前置任务')} · {tasks.find(row=>row.id===key)?.goal.slice(0,36) ?? key}
           </Button>)}
+          <details className="board-log"><summary>{t('执行过程')}</summary>
           <WorkConversationStatus data={data} conversationId={task.workerConversationId} />
           <div className="row wrap">
             <span className="state-pill">
@@ -557,12 +529,8 @@ export function DelegationView({
           </div>
           <p className="muted">
             {task.template?.name} ·{' '}
-            {data.profiles.find((profile: any) => profile.id === task.profileId)?.name} ·{' '}
-            {t(
-              ({ pending: '待验收', accepted: '验收通过', 'needs-work': '需要返工' } as any)[
-                task.acceptanceStatus
-              ] ?? '待验收',
-            )}
+            {data.profiles.find((profile: any) => profile.id === task.profileId)?.name ?? t('原模型不可用')}
+
           </p>
           {task.runId && (
             <RunTrace
@@ -570,6 +538,7 @@ export function DelegationView({
               active={task.state === 'running' || task.state === 'waiting'}
             />
           )}
+          </details>
           <ConversationInteractions id={task.workerConversationId} act={act} />
           {task.approvalReviews?.length > 0 && (
             <details>
@@ -583,7 +552,14 @@ export function DelegationView({
               </ul>
             </details>
           )}
-          {task.error && <p className="warning">{task.error}</p>}
+          {task.state === 'failed' && <p className="muted">
+            {task.updatedAt && <><AppTime at={task.updatedAt}/> · </>}
+            {t('这次执行已停止，无需批准。仍需处理时，可以补充说明后用原设置继续，或请伙伴重新安排。')}
+          </p>}
+          {task.error && <details className="task-error">
+            <summary>{t('错误详情')}</summary>
+            <p className="readable-pre">{task.error}</p>
+          </details>}
           {task.checkpoint && (
             <section>
               <h3>{t('最近检查点')}</h3>
@@ -615,7 +591,7 @@ export function DelegationView({
             </section>
           )}
           {task.review && <p>{task.review.text}</p>}
-          {task.state === 'completed' && (
+          {task.state === 'completed' && task.acceptanceStatus!=='accepted' && (
             <div className="field">
               <label className="field">
                 <span>{t('验收意见')}</span>
@@ -708,8 +684,10 @@ export function DelegationView({
               </Button>
             )}
           </div>
-          {['completed', 'failed', 'cancelled'].includes(task.state) && (
-            <div className="field">
+          {['completed', 'failed', 'cancelled'].includes(task.state) && !data.profiles.some((p:any)=>p.id===task.profileId) &&
+            <p className="muted">{t('原模型不可用，请选择其他模型重新委派。')}</p>}
+          {['completed', 'failed', 'cancelled'].includes(task.state) && data.profiles.some((p:any)=>p.id===task.profileId) && (
+            <details className="board-log"><summary>{t('补充任务说明')}</summary><div className="field">
               <textarea
                 aria-label={t('补充任务说明')}
                 value={text}
@@ -730,9 +708,9 @@ export function DelegationView({
                   }, t('已继续任务'))
                 }
               >
-                {t('继续任务')}
+                {t(task.state === 'failed' ? '用原设置继续' : '继续任务')}
               </Button>
-            </div>
+            </div></details>
           )}
           {!!attempts.length && (
             <details className="task-run-history">

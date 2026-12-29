@@ -51,7 +51,7 @@ test('neutral primary actions and legible text are independent of custom accent 
           colorContrast(p[text], p[background]) >= 4.5,
           `${mode} ${accent} ${text}/${background}`,
         );
-      assert.equal(p['--primary'], dark ? '#e4e9f1' : '#242931');
+      assert.equal(p['--primary'], dark ? '#e4e9f1' : '#222e40');
     }
   assert.equal(appearanceSnapshot({ theme: 'light' }, true).mode, 'light');
   assert.equal(appearanceSnapshot({ theme: 'dark' }, false).mode, 'dark');
@@ -59,8 +59,8 @@ test('neutral primary actions and legible text are independent of custom accent 
     high = appearanceSnapshot({ highContrast: true });
   assert.equal(high.tokens['--text'], normal.tokens['--text']);
   assert.equal(high.tokens['--line'], high.tokens['--line-strong']);
-  assert.equal(appearanceSnapshot().tokens['--font-body'], '14px');
-  assert.equal(appearanceSnapshot().tokens['--font-caption'], '12px');
+  assert.equal(appearanceSnapshot().tokens['--font-body'], '15px');
+  assert.equal(appearanceSnapshot().tokens['--font-caption'], '13px');
   assert.equal(appearanceSnapshot({ uiFontSize: 16 }).tokens['--font-body'], '16px');
   assert.equal(appearanceSnapshot({ uiFontSize: 16 }).tokens['--font-caption'], '14px');
 });

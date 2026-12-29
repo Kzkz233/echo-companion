@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { rpc } from './client.ts';
+import { LaunchControl } from './launch-control.tsx';
 import type { AutomationField } from '../../../packages/kernel/automation.ts';
 import { modelEligible } from './model-eligibility.ts';
 import { configuredTaskModel, modelFieldsForTask, type TaskModelReceipt } from '../../../packages/contracts/task-model.ts';
@@ -69,9 +70,12 @@ export function TaskModelPreview({ fields, settings, data, main, routes, policy,
       settings[field.key]?.profileId && settings[field.key].profileId !== choice.profileId;
     const denied = field.kind === 'execution' && choice.profileId !== parent &&
       !delegation?.allowedProfileIds?.includes(choice.profileId);
-    return <p key={field.key}><strong>{t('下次执行模型')}</strong>{' · '}
-      {[profile?.model || profile?.name || t('未配置'), profile?.connectionName, t(source)].filter(Boolean).join(' · ')}
-      {(!available || conflict || denied) && <small className="warning"> · {t('当前不可用')}</small>}
-    </p>;
+    const worker = profile?.workerOnly || profile?.executor?.protocol==='acp-stdio' ||
+      options.adapters?.some((a:any)=>a.workerOnly && a.id===profile?.adapterId);
+    return <div key={field.key}><p><strong>{t(modelFields.length>1?field.label:'下次执行模型')}</strong>{' · '}
+      {[...new Set([profile?.name || profile?.model || t('未配置'), profile?.connectionName, t(source)].filter(Boolean))].join(' · ')}
+      {(!available || conflict || denied) && <small className="warning"> · {t(conflict?'伙伴已指定其他工作端':denied?'未在此伙伴的工作端范围内':'当前不可用')}</small>}
+    </p>{worker && profile.connectionId && <LaunchControl readOnly key={profile.connectionId}
+      connection={{id:profile.connectionId,name:profile.connectionName||profile.name}}/>}</div>;
   })}</div>;
 }

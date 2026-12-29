@@ -6,9 +6,10 @@ import { Capabilities } from './capabilities.ts';
 import { characterPoint, type CharacterFeature } from './characters.ts';
 
 export type Caller = {
-  kind: 'ui' | 'cli' | 'internal' | 'mcp' | 'extension';
+  kind: 'ui' | 'cli' | 'internal' | 'agent' | 'extension';
   permissions: Set<string>;
   pluginId?: string;
+  runId?: string;
   conversationId?: string;
   personaId?: string;
 };
@@ -19,7 +20,7 @@ export type Operation = {
   input: z.ZodType;
   output: z.ZodType;
   permission: string;
-  mcp: boolean;
+  agentTool: boolean;
   roleOnly?: boolean;
   mainOnly?: boolean;
   shortQuery?:import('../orchestration/coordinator.ts').ShortQuery;
@@ -91,7 +92,7 @@ export class Registry {
         dispose(off);
         return off;
       },
-      list: (caller, mcp) => this.list({ ...caller, permissions }, mcp),
+      list: (caller, agentTool) => this.list({ ...caller, permissions }, agentTool),
       call: (name, input, caller, signal) => {
         invariant(
           !(name === 'plugins.enable' && (input as any)?.id === owner),
@@ -147,15 +148,15 @@ export class Registry {
   removeOwner(owner: string) {
     for (const [name, op] of this.entries) if (op.owner === owner) this.entries.delete(name);
   }
-  list(caller: Caller, mcp = false) {
+  list(caller: Caller, agentTool = false) {
     return [...this.entries.values()].filter(
       (op) =>
-        (!mcp || op.mcp) &&
+        (!agentTool || op.agentTool) &&
         this.inScope(op, caller) &&
         this.allowed(caller, op.permission) &&
         !this.owners.get(op.owner)?.closing &&
         (this.owners.get(op.owner)?.active ?? true) &&
-        (caller.kind !== 'mcp' || !op.offerToAgent || op.offerToAgent(caller)),
+        (caller.kind !== 'agent' || !op.offerToAgent || op.offerToAgent(caller)),
     );
   }
   allowed(caller: Caller, permission: string) {
@@ -164,7 +165,7 @@ export class Registry {
   private inScope(operation: Operation, caller: Caller) {
     if (!this.agentPolicy(operation,caller)) return false;
     return !operation.roleOnly || caller.kind === 'internal' ||
-      (caller.kind === 'mcp' && Boolean(caller.personaId && caller.conversationId));
+      (caller.kind === 'agent' && Boolean(caller.personaId && caller.conversationId));
   }
   async callFromOwner(
     owner: string,
@@ -275,7 +276,7 @@ export type Manifest = {
   permissions: string[];
   characterPermissions?: string[];
   agentTasks?: Record<string, { permission: string; fields?: string[]; editOnly?: boolean }>;
-  characterSettings?: { section: string; title: string; order?: number; editor?: string };
+  characterSettings?: { section: string; title: string; optionsLabel?: string; order?: number; editor?: string };
   category?: string;
   settings: Field[];
   views?: string[];
@@ -306,6 +307,7 @@ export const manifestSchema = z
       .object({
         section: z.string().regex(/^[a-z][\w-]{0,80}$/),
         title: z.string().min(1).max(100),
+        optionsLabel: z.string().min(1).max(80).optional(),
         order: z.number().int().default(0),
         editor: z
           .string()

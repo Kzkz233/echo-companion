@@ -6,17 +6,23 @@ import { join } from 'node:path';
 import { nativePiTools } from '../packages/backends/pi-tools.ts';
 import { profileSchema } from '../packages/contracts/index.ts';
 import { internal } from '../packages/kernel/registry.ts';
+import { decisionQueue } from '../apps/workbench/src/decision-queue.ts';
 import { taskPresentation } from '../packages/contracts/tasks.ts';
 import { config, opportunity, type Decision } from '../plugins/care/policy.ts';
 import { localTime } from '../packages/kernel/time.ts';
 import { memoryChange } from '../plugins/memory/changes.ts';
 
-test('one-off outcomes enter history only after acceptance; continuous goals remain waiting', () => {
+test('finished one-off failures are history; open reviews and continuous goals stay current', () => {
   assert.deepEqual(taskPresentation({ state: 'completed', acceptanceStatus: 'pending' }), {
     ended: false,
     label: '待验收',
   });
-  assert.equal(taskPresentation({ state: 'failed' }).ended, false);
+  assert.deepEqual(taskPresentation({state:'failed',lifetime:'once',acceptanceStatus:'pending'}), {
+    ended: true, label: '执行失败',
+  });
+  assert.equal(taskPresentation({state:'failed',lifetime:'continuous'}).ended, false);
+  assert.equal(taskPresentation({state:'unknown',lifetime:'once'}).ended, false);
+  assert.equal(taskPresentation({state:'running',lifetime:'once'}).ended, false);
   assert.equal(taskPresentation({ state: 'completed', acceptanceStatus: 'accepted' }).ended, true);
   assert.deepEqual(
     taskPresentation({ lifetime: 'continuous', state: 'completed', acceptanceStatus: 'accepted' }),
@@ -26,6 +32,30 @@ test('one-off outcomes enter history only after acceptance; continuous goals rem
     taskPresentation({ lifetime: 'continuous', lifecycle: 'ended', state: 'completed' }).ended,
     true,
   );
+});
+test('only live decisions have an action; worker questions stay attached to their exact request', () => {
+  const now = Date.UTC(2026, 0, 1);
+  const createdAt = new Date(now - 5000).toISOString();
+  const approval = { id: 'stale', state: 'pending', createdAt, expiresAt: new Date(now).toISOString(), title: 'Draft' };
+  const snapshot = {
+    conversations: [{id:'main', personaId:'first'}, {id:'other',personaId:'second'}],
+    workSessions: [{conversationId:'child', personaId:'first', parentConversationId:'main'}],
+    pendingDecisions: [approval, { ...approval, id:'receipt', state:'unknown' },
+      { ...approval, id:'new', personaId:'second', expiresAt: new Date(now + 1).toISOString() }],
+    pendingInteractions: [{
+      id:'prompt', runId:'run', kind:'questions' as const, conversationId:'child',
+      questions:[{id:'choice', text:'Which section?',options:[{label:'Introduction'}]}],
+    }],
+  };
+  const {requests} = decisionQueue(snapshot, now);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[0].conversationId, 'main');
+  assert.equal(requests[0].personaId, 'first');
+  assert.deepEqual(requests[0].target, {conversationId:'child',interactionId:'prompt'});
+  assert.equal(requests[0].action, '回答问题');
+  assert.equal(requests.find(r=>r.key==='approval:receipt')?.action,'核对结果');
+  assert.equal(requests.find(r=>r.personaId==='second')?.action,'查看并决定');
+  assert.equal(decisionQueue(snapshot, now + 1).requests.length,2);
 });
 test('Pi additional workspace grants distinguish read-only and writable directories',async(t)=>{
   const root=await temporary(t);

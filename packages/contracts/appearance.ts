@@ -10,19 +10,19 @@ export type AppearanceSnapshot = {
 };
 
 const light = {
-  background: '#fafafb',
+  background: '#ffffff',
   panel: '#ffffff',
-  sidebar: '#f1f2f4',
-  soft: '#f0f1f4',
+  sidebar: '#f5f7fa',
+  soft: '#f0f3f7',
   hover: '#e6e9ef',
   selected: '#e5e8ed',
-  text: '#20242c',
-  muted: '#59616d',
+  text: '#1b2430',
+  muted: '#566579',
   faint: '#646b76',
-  line: '#d7dae0',
-  softline: '#e8eaee',
+  line: '#dbe1ea',
+  softline: '#e2e7ed',
   strong: '#acb3c0',
-  primary: '#242931',
+  primary: '#222e40',
   primaryOn: '#ffffff',
   primaryHover: '#363d48',
   outgoing: '#e2e6eb',
@@ -124,7 +124,7 @@ export function appearanceSnapshot(
     [p.background, p.panel, p.soft, p.selected, p.outgoing],
     mode,
   );
-  const uiFont = Math.min(16, Math.max(14, preferences.uiFontSize ?? 14));
+  const uiFont = Math.min(19, Math.max(13, preferences.uiFontSize ?? 15));
   const tokens: Record<string, string> = {
     '--background': p.background,
     '--panel': p.panel,
@@ -147,7 +147,7 @@ export function appearanceSnapshot(
     '--outgoing': p.outgoing,
     '--accent': accent,
     '--accent-text': accent,
-    '--accent-soft': p.selected,
+    '--accent-soft': `color-mix(in srgb, ${accent} 9%, ${p.panel})`,
     '--accent-line': p.strong,
     '--accent-on': colorContrast(color, '#ffffff') >= 4.5 ? '#ffffff' : '#20283a',
     '--accent-hover': accent,
@@ -177,11 +177,11 @@ export function appearanceSnapshot(
     '--font-reading': uiFont + 1 + 'px',
     '--font-section': uiFont + 2 + 'px',
     '--font-dialog-title': uiFont + 4 + 'px',
-    '--font-page-title': uiFont + 8 + 'px',
+    '--font-page-title': uiFont + 10 + 'px',
     '--chat-font-size':
-      Math.min(18, Math.max(14, preferences.chatFontSize ?? Math.max(15, uiFont))) + 'px',
-    '--radius-control': '5px',
-    '--radius-panel': '8px',
+      Math.min(24, Math.max(14, preferences.chatFontSize ?? Math.max(16, uiFont))) + 'px',
+    '--radius-control': '8px',
+    '--radius-panel': '13px',
     '--sample-light': light.background,
     '--sample-light-sidebar': light.sidebar,
     '--sample-dark': dark.panel,

@@ -436,7 +436,7 @@ export class SemanticSearch {
         contributeInferenceTask(
           { capabilities },
           {
-            id: inferenceTasks.semanticQuery,
+            id: inferenceTasks.semanticQuery, settingsSurface:'knowledge.ingestion',
             label: '查询优化',
             scope: 'shared',
             operation: 'generate',
@@ -468,7 +468,7 @@ export class SemanticSearch {
         contributeInferenceTask(
           { capabilities },
           {
-            id: inferenceTasks.rerank, visibleWhen: { key: 'rerankMethod', value: 'model' },
+            id: inferenceTasks.rerank, settingsSurface:'knowledge.ingestion', visibleWhen: { key: 'rerankMethod', value: 'model' },
             label: '结果重排模型',
             scope: 'shared',
             operation: 'rerank',
@@ -478,7 +478,7 @@ export class SemanticSearch {
         contributeInferenceTask(
           { capabilities },
           {
-            id: inferenceTasks.rerankLanguage, visibleWhen: { key: 'rerankMethod', value: 'model', negate: true },
+            id: inferenceTasks.rerankLanguage, settingsSurface:'knowledge.ingestion', visibleWhen: { key: 'rerankMethod', value: 'model', negate: true },
             label: '语言模型重排',
             scope: 'shared',
             operation: 'generate',
@@ -506,7 +506,7 @@ export class SemanticSearch {
           description: '明确请求模型构造多个检索词',
           owner: 'semantic',
           permission: 'semantic.read',
-          mcp: true,
+          agentTool: true,
           input: z.object({ query: z.string().trim().min(1).max(2000) }),
           output: z.array(z.string()),
           run: async (v, _c, signal) => {
@@ -595,7 +595,7 @@ export class SemanticSearch {
           description: '明确为所选知识范围建立缺失向量；可重新提交以续建缺失部分',
           owner: 'semantic',
           permission: 'semantic.write',
-          mcp: false,
+          agentTool: false,
           input: z.object({ filter: filterSchema, requestId: z.string().min(1), pipeline: z.boolean().default(false) }),
           output: z.any(),
           run: async (v, _c, s) => {
@@ -610,7 +610,7 @@ export class SemanticSearch {
           description: '暂停向量任务，保留已完成片段',
           owner: 'semantic',
           permission: 'semantic.write',
-          mcp: false,
+          agentTool: false,
           input: z.object({}),
           output: z.any(),
           run: () => {
@@ -635,7 +635,7 @@ export class SemanticSearch {
           description: '读取增强检索状态',
           owner: 'semantic',
           permission: 'semantic.read',
-          mcp: true,
+          agentTool: true,
           input: z.object({ filter: filterSchema.optional() }),
           output: z.any(),
           run: async (v) => {

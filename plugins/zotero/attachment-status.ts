@@ -62,6 +62,7 @@ export function attachmentState(
     id: file.key,
     title: String(file.data.filename || file.data.title || file.key),
     status,
+    ...(canImport && !bound.length && !links.some(r=>!r.attachmentKey) ? {pending:true}:{}),
     index,
     ...(canImport ? { action: { label: '导入或复用 PDF', input: { attachment: file.key } } } : {}),
   };

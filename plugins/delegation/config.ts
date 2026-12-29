@@ -124,13 +124,6 @@ export const characterFields: Field[] = [
     defaults: { path: '', write: false },
   },
   {
-    key: 'toolPermissions',
-    label: '子任务可用的应用工具',
-    type: 'multi',
-    resource: 'permission',
-    description: '每个子任务只取得本次请求的工具权限，不能超出伙伴和应用的授权。',
-  },
-  {
     key: 'approvals',
     label: '操作审批',
     type: 'select',
@@ -141,7 +134,7 @@ export const characterFields: Field[] = [
     key: 'terminal',
     label: '允许子任务请求终端命令',
     type: 'boolean',
-    description: '执行时仍需确认；终端不是仅限目录的沙箱。',
+    description: '支持原生沙箱的工作端可在只读目录运行命令，越权请求交给你确认。内置终端仍需可写目录和逐次确认。',
   },
   {
     key: 'allowFullAccess', label: '允许委派本机完全访问', type: 'boolean', localOnly: true,

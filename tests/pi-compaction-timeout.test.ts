@@ -78,7 +78,7 @@ test('stalled compaction still times out without committing a summary or sending
   });
   let compacted = false;
   await assert.rejects(backend.generate({ ...request, onCompaction: () => { compacted = true; } }),
-    { code: 'pi_failed', message: /上下文压缩失败：Pi 等待执行进展超时/ });
+    { code: 'context_compaction_failed', message: /上下文压缩失败：Pi 等待执行进展超时/ });
   assert.equal(compacted, false);
   assert.equal(calls().summaries, 1);
   assert.equal(calls().replies, 0);

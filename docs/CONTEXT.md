@@ -130,7 +130,7 @@ authority do not become canonical Echo history. Their instructions apply to the
 current turn. Native harnesses can still retain their previously received envelopes
 in their own histories.
 
-All first-party API and embedded Pi main conversations execute through Pi Agent Core
+All first-party API and embedded Pi main conversations execute through Pi Durable
 with the ordered message array. Stateless auxiliary calls have no tools. Pi retains in-conversation
 system messages rather than folding fresh context into the stable prefix. Contributed
 generation adapters receive the same order, reference IDs and turn metadata.

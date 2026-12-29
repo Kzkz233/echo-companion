@@ -9,7 +9,7 @@ flowchart TB
   UI[React workbench / Tauri manager] --> Ops[Typed operation registry]
   Avatar[Rust Win32 avatar] --> Pipe[Private JSON-RPC pipe]
   Pipe --> Ops
-  MCP[MCP facade] --> Ops
+  CLI[Local CLI] --> Ops
   Ext[Extension host: JSON-RPC over stdio] --> Ops
   Ops --> Kernel[Registry · permissions · lifecycle · clock · events]
   Kernel --> Product[Companion System · Task System · conversations · automation · channels]
@@ -22,9 +22,10 @@ flowchart TB
   API --> Models
   Router --> Workers[Worker executors]
   Workers --> Pi
-  Workers --> DSH[Optional DSH worker]
-  Workers --> Codex[Optional Codex worker]
-  Workers --> ACP[Optional ACP client]
+  Workers --> ACP[ACP stdio]
+  ACP --> DSH[DeepSeek Harness]
+  ACP --> Codex[Codex ACP adapter]
+  ACP --> Other[Custom ACP host]
   Features[Optional feature packages] --> Ops
   Features --> Ports[Versioned typed extension points / events]
   Ports --> Kernel
@@ -132,7 +133,7 @@ Providers can arrive before definitions and wait as pending. Registrations becom
 - Progress: event subscriptions with explicit disposers.
 - Child processes: JSON-RPC 2.0 over newline-delimited stdio. RPC IDs correlate one connection; durable request IDs identify application operations.
 - Browser/desktop: authenticated loopback HTTP JSON-RPC and a bounded SSE subscription.
-- External tools: one MCP Streamable HTTP facade over permitted registry operations. Plugins do not need individual servers.
+- Local applications: the CLI projects approved operations. Echo is a client for external MCP servers, not an HTTP MCP server.
 
 Images remain short-lived buffers. The local capture helper passes selected JPEGs and small HSV signatures over its private pipe. No screenshot directory or image event log is created. Encoding/mosaic uses asynchronous image processing; local embeddings use an on-demand worker.
 
@@ -159,13 +160,7 @@ that operates on those modules without owning or reconfiguring them.
 
 Permissions are separate from scope. Manifest permissions authorize a plugin's application
 operations and extension-point contributions. A companion feature switch controls whether
-that companion participates in the feature; it is not a security grant. Harness MCP permissions
-are currently configured per Harness connection at application scope. Companion-specific tool
-isolation uses a trusted conversation/companion identity in the host bridge and Pi
-principal. Grants intersect the application ceiling, companion permissions and active MCP
-operations. Generic library list/read/revision/search operations filter private entries
-by that trusted identity before returning or ranking content. Caller-supplied `personaId`
-cannot override the host identity. Feature selection alone is not an authorization grant.
+that companion participates in the feature; it is not a security grant. Embedded workers retain scoped access to registered operations. External workers communicate over ACP; granting a terminal is not required for an internal short query. CLI access runs under the local account.
 
 `Binding` records one profile, a monotonically increasing epoch and an optional native session ID. One conversation has at most one active run. Durable accepted input receipts can queue human messages. Duplicate request IDs with conflicting content are rejected. A stale epoch cannot deliver results.
 

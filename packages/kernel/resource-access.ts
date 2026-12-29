@@ -14,7 +14,7 @@ export function entryPersona(entry: EntryIdentity): string | undefined {
 }
 
 export function canReadEntry(entry: EntryIdentity, reader?: ResourceReader): boolean {
-  if (!reader || reader.kind !== 'mcp') return true;
+  if (!reader || reader.kind !== 'agent') return true;
   const personaId = entryPersona(entry);
   if (!privateKinds.has(entry.kind) && !personaId) return true;
   return Boolean(reader.personaId && personaId === reader.personaId);

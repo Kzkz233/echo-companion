@@ -9,7 +9,7 @@ test('knowledge maintenance is atomic, revision checked, scoped, and keeps manag
  const source=join(root,'Original.md');await writeFile(source,'Unique nebula source');const one=await app.knowledge.import('local',source);
  const two=await app.knowledge.save('local','Other','Unique nebula other',{path:'Other/note.md'});
  await assert.rejects(()=>app.registry.call('knowledge.maintain',{vaultId:'local',items:[{id:one.id,revision:one.revision},{id:two.id,revision:999}],action:'move',folder:'Work',confirmed:true},ui),/已变化/);
- assert.equal((await app.knowledge.read(one.id)).logicalPath,undefined);
+ assert.equal((await app.knowledge.read(one.id)).logicalPath,one.id+'.md');
  await app.registry.call('knowledge.maintain',{vaultId:'local',items:[{id:one.id,revision:one.revision}],action:'move',folder:'Work',confirmed:true},ui);
  const hits=await app.registry.call('knowledge.search',{query:'nebula',folder:'Work',vaultId:'local'},ui);assert.equal(hits.length,1);assert.equal(hits[0].documentId,one.id);assert.equal(hits[0].vaultId,'local');
  const current=await app.knowledge.read(one.id);await app.registry.call('knowledge.maintain',{vaultId:'local',items:[{id:one.id,revision:current.revision}],action:'archive',confirmed:true},ui);

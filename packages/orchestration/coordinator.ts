@@ -34,16 +34,16 @@ export function coordinator(store: Store, principal?: Partial<AgentPrincipal>) {
 export function installCoordinator(store: Store, registry: Registry, current: () => Set<string>,
   policy: (id: string) => {autonomous: boolean; toolPermissions: string[]}) {
   const issued = new WeakMap<Caller, Operation>();
-  const primary = (c: Caller) => c.kind === 'mcp' && coordinator(store,c);
+  const primary = (c: Caller) => c.kind === 'agent' && coordinator(store,c);
   registry.setAgentPolicy(primary, (op,c) => {
-    if (c.kind !== 'mcp' || !c.conversationId) return true;
+    if (c.kind !== 'agent' || !c.conversationId) return true;
     const session=store.conversation(c.conversationId);
     if (!session || session.personaId!==c.personaId) return false;
     if (!primary(c)) return !op.mainOnly;
     if (issued.get(c) === op) return true;
     if (store.document('characters',c.personaId!) &&
         !echoToolPermissions(store,false,{personaId:c.personaId!,conversationId:c.conversationId},current()).has(op.permission)) return false;
-    return op.mcp && control.get(op.name) === op.owner;
+    return op.agentTool && control.get(op.name) === op.owner;
   });
   function authorized(c: Caller) {
     if (!primary(c)) return [];
@@ -58,13 +58,13 @@ export function installCoordinator(store: Store, registry: Registry, current: ()
   }
   const operation: Operation = {
     name:'delegation.lookup', owner:'delegation', description:'委派一次插件声明的只读短任务，直接返回查询结果。用 role_capabilities 查看可选 topic。日程需要 from 和 to，检索需要 query。',
-    roleOnly:true,mainOnly:true,mcp:true,permission:'delegation.read', input:lookupInput,output:z.unknown(),
+    roleOnly:true,mainOnly:true,agentTool:true,permission:'delegation.read', input:lookupInput,output:z.unknown(),
     offerToAgent:c=>authorized(c).length>0,
     async run(v:Lookup,c,signal){
       const matches=authorized(c).filter(op=>op.shortQuery?.topic===v.topic);
       invariant(matches.length===1 && c.permissions.has(matches[0].permission),'lookup_denied','该查询未获授权或当前不可用。');
       const op=matches[0], identity={personaId:c.personaId!,conversationId:c.conversationId!};
-      const task:Caller={...identity,kind:'mcp',permissions:new Set([op.permission])};
+      const task:Caller={...identity,kind:'agent',permissions:new Set([op.permission])};
       const args=op.shortQuery!.arguments(v,identity);
       const key=randomUUID(), data={id:key, ...identity,owner:op.owner,topic:v.topic,createdAt:new Date().toISOString()};
       store.saveReceipt(key,{...data,state:'running'});

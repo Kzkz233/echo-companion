@@ -2,7 +2,7 @@
 
 [Documentation](README.md) / Architecture and interfaces
 
-See [Orchestration and authorization](ORCHESTRATION.md) for the companion tool boundary, optional ACP worker and scoped query clients.
+See [Orchestration and authorization](ORCHESTRATION.md) for the companion tool boundary, external ACP workers and local CLI.
 
 ## Connections, models and task routes
 
@@ -14,7 +14,7 @@ Echo separates three records.
 | Model | Connection reference, model name or artifacts, modalities, reasoning and output settings |
 | Task route | The model selected for a registered application or companion task |
 
-Configure reusable services in **Settings → Model Services**. Worker connections belong to their Codex or DeepSeek Harness extension. A service can expose several models while sharing credentials. Credentials remain protected references and are not copied into companion packages.
+Configure reusable services in **Settings → Models and resources**. Configure external workers in Settings → Workers. A service can expose several models while sharing credentials. Credentials remain protected references and are not copied into companion packages.
 
 For API services, choose the protocol supported by the configured endpoint. A gateway can expose
 Responses, Chat Completions, or Anthropic Messages independently of the model it routes to.

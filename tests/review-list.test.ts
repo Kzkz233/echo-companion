@@ -16,7 +16,7 @@ test('Review agents get paginated persona-scoped progress without frozen context
   }
   app.store.put('review-jobs', 'other-job', { id: 'other-job', personaId: 'other',
     createdAt: new Date(200000).toISOString(), materials: [], packets: [], drafts: [] });
-  const caller = { kind: 'mcp' as const, permissions: new Set(['review.read']),
+  const caller = { kind: 'agent' as const, permissions: new Set(['review.read']),
     personaId: 'companion', conversationId: 'fixture-work' };
   const first = await app.registry.call('review.list', {}, caller) as any[];
   assert.equal(first.length, 20);

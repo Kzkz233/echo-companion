@@ -1,3 +1,6 @@
+import { stat } from 'node:fs/promises';
+import { isAbsolute, normalize } from 'node:path';
+import type { ModelProfile } from '../contracts/inference.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 type Slot = {
   key: string;
@@ -9,6 +12,35 @@ type Slot = {
 };
 /** Application-wide residency budget. Busy resources are never evicted. */
 export class LocalModelPool {
+  private inspectors = new Map<string,(p:ModelProfile)=>string[][]>();
+  /** Each entry lists alternative locations for the same weight file. Never load or download a model here. */
+  trackFiles(adapter:string, inspect:(p:ModelProfile)=>string[][]) {
+    this.inspectors.set(adapter,inspect);
+    return ()=>{if(this.inspectors.get(adapter)===inspect)this.inspectors.delete(adapter)};
+  }
+  async inventory(models:ModelProfile[],adapters:Map<string,string>) {
+    const files=new Map<string,number>(), sizes:Record<string,number> = Object.create(null);
+    for (const model of models) {
+      const inspect=this.inspectors.get(adapters.get(model.connectionId)??'');
+      if(!inspect)continue;
+      const seen=new Set<string>();
+      try {
+        for (const alternatives of inspect(model)) {
+          for (const candidate of alternatives) {
+            if(!isAbsolute(candidate) || /^[/\\]{2}/.test(candidate))continue;
+            const path=normalize(candidate), key=process.platform==='win32'?path.toLowerCase():path;
+            const info=await stat(path).catch(()=>undefined);
+            if(!info?.isFile())continue;
+            files.set(key,info.size);
+            seen.add(key);
+            break;
+          }
+        }
+        if(seen.size)sizes[model.id]=[...seen].reduce((sum,key)=>sum+files.get(key)!,0);
+      } catch { /* A missing optional model cannot block the rest of the overview. */ }
+    }
+    return {bytes:[...files.values()].reduce((sum,n)=>sum+n,0),sizes};
+  }
   private slots = new Map<string, Slot>();
   private gate: Promise<unknown> = Promise.resolve();
   constructor(

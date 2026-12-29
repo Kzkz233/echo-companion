@@ -60,8 +60,14 @@ test('all model selectors consume the same task eligibility as route saving and 
       .map((p: any) => p.id);
   assert(!select(inferenceTasks.semanticQuery).includes('dsh-worker'));
   assert(!select(inferenceTasks.rerankLanguage).includes('codex-worker'));
-  assert(select(inferenceTasks.review).includes('dsh-worker'));
-  assert(select(inferenceTasks.review).includes('codex-worker'));
+  for(const executor of ['dsh-worker','codex-worker']){
+    assert(select(inferenceTasks.review).includes(executor));
+    assert(modelEligible(options.profiles.find((p:any)=>p.id===executor),{executor:true}));
+    assert.equal(app.router.requireTaskModel(inferenceTasks.review,executor).id,executor);
+    assert(!modelEligible(options.profiles.find((p:any)=>p.id===executor)));
+    assert(!select(inferenceTasks.vision).includes(executor));
+  }
+  assert(select(inferenceTasks.review).includes('language'));
   assert(!select(inferenceTasks.vision).includes('language'));
   assert(select(inferenceTasks.vision).includes('vision'));
   assert.deepEqual(select(inferenceTasks.rerank), ['rank']);

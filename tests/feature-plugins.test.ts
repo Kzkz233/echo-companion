@@ -400,16 +400,28 @@ test('Scheduler claims once, fences unknown results and tolerates handler remova
       throw Error('unknown external effect');
     },
   );
-  app.scheduler.save({ id: 'task', name: 'Task', provider: 'fixture.job', mode: 'interval' });
+  app.scheduler.save({ id: 'task', name: 'Task', provider: 'fixture.job', mode: 'interval', enabled: true });
   const first = await app.scheduler.execute('task', 123);
   assert.equal(first.state, 'unknown');
   assert.equal((await app.scheduler.execute('task', 123)).state, 'unknown');
   assert.equal(calls, 1);
   await assert.rejects(app.scheduler.execute('task', 124), /核对/);
+  const currentTask = async () =>
+    (await app.registry.call('automation.instances', { type: 'scheduler.timed' }, internal))
+      .types[0].items.find((item: {id: string}) => item.id === 'task');
+  assert.equal((await currentTask()).needsReconciliation, true);
   await app.registry.call('scheduler.resolve', { id: first.id, confirmed: true }, internal);
   assert.equal(app.scheduler.jobs()[0].blocked, undefined);
+  const resumed = await currentTask();
+  assert.equal(resumed.state, 'waiting');
+  assert.equal(resumed.needsReconciliation, false);
+  assert.equal(resumed.lastFailedExecutionAt, undefined);
+  const history = await app.registry.call('scheduler.list', {}, internal);
+  assert.equal(history.runs.find((r: {id: string}) => r.id === first.id)?.reconciled, true);
+  assert.equal(calls, 1);
+  assert.equal(app.clock.pending, 1);
   removeProvider();
-  assert.equal(app.clock.pending, 0);
+  await until(() => app.clock.pending === 0);
   assert.equal(app.plugins.active.has('memory'), true);
 });
 test('Agenda uses revision checks and contributes only selected Review materials', async (t) => {

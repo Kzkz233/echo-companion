@@ -61,7 +61,7 @@ export class Personas {
         this.router.context(
           {
             id: 'persona',
-            blocks: [{ id: 'persona.profile', layer: 'stable', label: '伙伴人设', worker: 'default' }],
+            blocks: [{ id: 'persona.profile', layer: 'stable', label: '伙伴人设', worker: 'optional' }],
             prepare: ({ conversation }) => ({
               'persona.profile': [{ text: this.get(conversation.personaId)?.prompt ?? '' }],
             }),
@@ -73,7 +73,7 @@ export class Personas {
           description: '列出伙伴',
           owner: 'persona',
           permission: 'persona.read',
-          mcp: true,
+          agentTool: true,
           input: z.object({}),
           output: z.array(personaSchema),
           run: (_v, caller) =>
@@ -87,7 +87,7 @@ export class Personas {
           description: '保存伙伴设定',
           owner: 'persona',
           permission: 'persona.write',
-          mcp: false,
+          agentTool: false,
           input: personaSchema,
           output: personaSchema,
           run: (v) => this.save(v),
@@ -97,7 +97,7 @@ export class Personas {
           description: '将本地头像规范为便携的伙伴图片',
           owner: 'persona',
           permission: 'persona.write',
-          mcp: false,
+          agentTool: false,
           input: z.object({ data: z.string().max(8000000) }),
           output: z.object({ portrait: personaSchema.shape.portrait.unwrap() }),
           run: async ({ data }, _caller, signal) => {

@@ -2,6 +2,9 @@ import { t } from './i18n.ts';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 const paths: Record<string, ReactNode> = {
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></>,
+  home: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" />,
+  activity: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
   chat: (
     <>
       <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2V11.5A8.5 8.5 0 0 1 10.5 3H12" />

@@ -19,7 +19,7 @@ try {
     recursive: true,
     dereference: true,
   });
-  await cp(join(root, 'dist/echo-agent.cmd'), join(scratch, 'echo-agent.cmd'));
+  for (const name of ['echo-companion.cmd','echo-agent.cmd']) await cp(join(root,'dist',name),join(scratch,name));
   await auditReleaseTree(scratch);
   await createUpdatePackage(
     scratch,

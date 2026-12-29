@@ -57,7 +57,7 @@ test('page calls to another module are revoked when the contributing plugin is u
   });
   let started = false, aborted = false;
   app.registry.register({ name: 'fixture.wait', owner: 'core', description: 'Lifecycle fixture',
-    permission: 'fixture.wait', mcp: false, input: z.object({}), output: z.string(),
+    permission: 'fixture.wait', agentTool: false, input: z.object({}), output: z.string(),
     run: (_value, _caller, signal) => new Promise((resolve) => {
       started = true;
       signal.addEventListener('abort', () => { aborted = true; resolve('late'); }, { once: true });

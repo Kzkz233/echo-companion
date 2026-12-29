@@ -1,6 +1,7 @@
+import {useApp} from './workbench-context.ts';
 import { AppTime } from './message-time.tsx';
 import { revealSetting } from './settings-locator.ts';
-import { QuickModel } from './quick-model.tsx';
+
 import { SettingsFields } from './settings-fields.tsx';
 import { editedCharacter, mergeCharacter, taskKey } from '../../../plugins/persona/character-edits.ts';
 import { modelDisplayName } from '../../../packages/contracts/model-services.ts';
@@ -13,9 +14,8 @@ import {
 } from '../../../plugins/persona/character-contracts.ts';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
-import { Button, PathInput, useConfirm, useUnsavedChanges, sameData, requestNavigation } from './ui.tsx';
+import { Button, Icon, PathInput, useConfirm, useUnsavedChanges, sameData, requestNavigation } from './ui.tsx';
 import { TaskField, TaskFieldGroups } from './automation-view.tsx';
-import { RolePluginTools, grantAction } from './role-plugin-tools.tsx';
 import { EchoToolSettings, SubtaskApprovalSettings } from './host-interactions.tsx';
 import { ReasoningSelect } from './reasoning-select.tsx';
 import { TaskModelPreview } from './task-model-details.tsx';
@@ -24,7 +24,6 @@ import { modelEligible } from './model-eligibility.ts';
 import { inferenceTasks } from '../../../packages/contracts/inference.ts';
 import { contextCompaction } from '../../../packages/contracts/compaction.ts';
 import type { OutputTarget } from '../../../packages/contracts/delivery.ts';
-import { defaultEchoReadPermissions } from '../../../packages/contracts/interaction.ts';
 import { RoleWorkspaces } from './role-workspaces.tsx';
 import { DelegationExecutors } from './delegation-executors.tsx';
 import { WorkContextSettings } from './work-settings.tsx';
@@ -53,6 +52,20 @@ function editableChannelStyles(targets: OutputTarget[]) {
       ? [[style, { style, label: label.split(' · ')[0], presentation }] as const] : [],
   )).values()];
 }
+function appendTask(base:CharacterDraft,catalog:any,type:any,goal=''):CharacterDraft {
+  const selected=new Set(base.features);
+  const add=(id:string)=>{
+    const feature=catalog.features.find((f:any)=>f.id===id);
+    if(!feature||selected.has(id))return;
+    selected.add(id);
+    for(const dep of feature.requires??[])add(dep);
+  };
+  add(catalog.features.find((f:any)=>f.taskTypes?.includes(type.id))?.id??type.owner);
+  const settings={...type.defaults,...(goal&&type.goalField?{[type.goalField]:goal}:{}),
+    name:goal?goal.split('\n')[0].slice(0,50):t(type.name),enabled:false,personaId:base.persona.id};
+  return {...base,features:[...selected],tasks:[...base.tasks,{
+    id:type.instanceKey==='personaId'?base.persona.id:crypto.randomUUID(),type:type.id,settings}]};
+}
 export function CharacterWizard({
   data,
   act,
@@ -63,24 +76,32 @@ export function CharacterWizard({
   openTask,
   initialStep = 0,
   initialTaskId,
+  compactSection,changeOwner,
+  initialGoal='',
+  scheduleGoal=false,
+  initialType,
   initialField,
 }: any) {
+  const actionError=useApp()?.error;
+  const taskOnly=Boolean(personaId && initialStep===4 && initialField==='task-editor');
   const [catalog, setCatalog] = useState<any>();
   const [draft, setDraft] = useState<CharacterDraft>();
   const [step, setStep] = useState(0);
   const [editorSection, setEditorSection] = useState(
-    ['profile', 'profile', 'memory', 'model', 'tasks', 'summary', 'appearance', 'expression', 'features'][
+    compactSection ?? ['profile', 'profile', 'memory', 'model', 'tasks', 'profile', 'appearance', 'expression', 'features'][
       initialStep
     ] ?? 'profile',
   );
+  const defaultModel=data.profiles.find((p:any)=>p.id===data.routes?.['core.chat']&&p.available&&p.eligibility?.conversation)?.id;
+  const summaryDialog=useRef<HTMLDialogElement>(null);
   const [search, setSearch] = useState('');
-  useEffect(() => { if (initialField && catalog) revealSetting(initialField); }, [catalog, initialField]);
+  useEffect(() => { if (!taskOnly && initialField && catalog) revealSetting(initialField); }, [catalog, initialField]);
   const [issue, setIssue] = useState('');
   const [packages, setPackages] = useState<any>();
   const [savedDrafts, setSavedDrafts] = useState<any[]>([]);
   const [taskIndex, setTaskIndex] = useState(-1);
   const [advancedCreation, setAdvancedCreation] = useState(false);
-  const [choosingTask, setChoosingTask] = useState(false);
+  const [choosingTask, setChoosingTask] = useState(taskOnly&&!initialTaskId);
   const [taskSearch, setTaskSearch] = useState('');
   const [taskPreview, setTaskPreview] = useState('');
   const [deliveryTargets, setDeliveryTargets] = useState<OutputTarget[]>([]);
@@ -123,37 +144,30 @@ export function CharacterWizard({
             chat: t(initialExpression.chat), external: t(initialExpression.external), bubble: t(initialExpression.bubble),
             ...(Object.keys(initialChannels).length ? { channels: initialChannels } : {}),
           } },
-          profileId: data.profiles.find((p: any) => p.available && p.eligibility?.conversation)?.id,
+          followDefault: Boolean(defaultModel),profileId: defaultModel ?? data.profiles.find((p: any) => p.available && p.eligibility?.conversation)?.id,
           features: value.features
             .filter((f: any) => ['memory', 'avatar', 'delegation'].includes(f.id))
             .map((f: any) => f.id),
-          configurations: Object.fromEntries(value.features.map((f: any) => [f.id, f.id==='delegation'?{...f.value,toolPermissions:['memory.read','knowledge.read'].filter(p=>data.mcpPermissionCatalog?.some((row:any)=>row.permission===p))}:f.value])),
-          independentToolGrants: true,
+          configurations: Object.fromEntries(value.features.map((f: any) => [f.id,f.value])),
           permissions:{pi:{tools:'none',echoTools:'ask'}},
-          toolPermissions: (data.mcpPermissionCatalog ?? [])
-            .filter(
-              (row: any) =>
-                row.scope === 'character' &&
-                [...defaultEchoReadPermissions,'delegation.read','delegation.write'].includes(row.permission),
-            )
-            .map((row: any) => row.permission),
         },
       );
       if (active) {
         setCatalog(value);
-        setDraft(next);
+        const templates=taskOnly&&scheduleGoal&&!initialTaskId?value.taskTypes.filter((v:any)=>v.scope==='character'&&v.canRemove&&v.goalField):[];
+        const prefill=templates.length===1;
+        const appendBaseline=prefill?appendTask(next,value,templates[0],initialGoal):next;
+        setDraft(appendBaseline);
+        if(prefill)setChoosingTask(false);
         if (!saved) setDeliveryTargets(newTargets);
         setSavedDrafts(drafts);
         if (initialField === t('允许观察的来源') && !next.tasks.some(row => row.type === 'observation.tasks')) { setChoosingTask(true); setTaskSearch(t('实时观察')); }
         setTaskIndex(
-          initialTaskId
-            ? Math.max(
-                0,
-                next.tasks.findIndex((task) => task.id === initialTaskId),
-              )
+          prefill ? next.tasks.length : initialTaskId
+            ? next.tasks.findIndex((task) => task.id === initialTaskId&&(!initialType||task.type===initialType))
             : initialField === t('允许观察的来源') ? next.tasks.findIndex(row => row.type === 'observation.tasks') : -1,
         );
-        baseline.current = next;
+        baseline.current = prefill ? appendBaseline : next;
         editBase.current = saved ? next : undefined;
         removals.current.clear();
       }
@@ -182,15 +196,7 @@ export function CharacterWizard({
     });
   const task = draft.tasks[taskIndex];
   const type = catalog.taskTypes.find((v: any) => v.id === task?.type);
-  const availableTasks = catalog.taskTypes.filter(
-    (v: any) =>
-      v.scope === 'character' &&
-      (draft.features.includes(v.owner) ||
-        catalog.features.some(
-          (feature: any) =>
-            draft.features.includes(feature.id) && feature.taskTypes?.includes(v.id),
-        )),
-  );
+  const availableTasks = catalog.taskTypes.filter((v:any)=>v.scope==='character');
   const toggleFeature = (id: string, enabled: boolean) => {
     const selected = new Set(draft.features);
     const add = (id: string) => {
@@ -247,9 +253,16 @@ export function CharacterWizard({
     const rows = f.resource === 'vault' ? data.vaults
       : f.resource === 'mailAccount' ? data.mailAccounts ?? []
       : f.resource === 'executor' ? data.profiles.filter((p:any)=>p.id!==draft.profileId&&modelEligible(p,{executor:true}))
-      : f.resource === 'permission' ? data.mcpPermissionCatalog.filter((p:any)=>draft.toolPermissions.includes(p.permission)).map((p:any)=>({id:p.permission,name:p.external ? `${t(p.external.server)} · ${p.external.tool}` : p.owners.map((id:string)=>t(data.plugins.find((plugin:any)=>plugin.id===id)?.name??'共享模块')).join(' · ')+' · '+grantAction(p.permission)})) : [];
+      : [];
     const update = (next: unknown) =>
       rowUpdate ? rowUpdate(next) : changeConfig(featureId, f.key, next);
+    if(featureId==='avatar'&&f.key==='scale'){
+      const scale=Number(value??1);
+      return <label className="field pet-size" key={f.key} data-setting-key="avatar:scale">
+        <span>{t(f.label)}</span><span className="row"><input type="range" aria-label={t(f.label)}
+        min={0.4} max={2} step={0.05} value={scale} onChange={e=>update(Number(e.target.value))}/>
+        <output>{Math.round(scale*100)}%</output></span></label>
+    }
     if (featureId === 'delegation' && f.key === 'allowedProfileIds')
       return <DelegationExecutors key={f.key} data={data} policy={draft.configurations.delegation}
         mainProfileId={draft.profileId} onChange={patch => change({ configurations: {
@@ -272,7 +285,7 @@ export function CharacterWizard({
       );
     if (f.type === 'records')
       return (
-        <section className="record-fields" key={f.key}>
+        <section className="record-fields" data-setting-key={featureId+':'+f.key} key={f.key}>
           <h3>{t(f.label)}</h3>
           {f.description && <p className="muted">{t(f.description)}</p>}
           {(Array.isArray(value) ? value : []).map((row: any, index: number) => (
@@ -307,7 +320,7 @@ export function CharacterWizard({
       );
     const Container = f.type === 'multi' ? 'div' : 'label';
     return (
-      <Container className="field" key={f.key} role={f.type === 'multi' ? 'group' : undefined} aria-label={f.type === 'multi' ? t(f.label) : undefined}>
+      <Container data-setting-key={featureId+':'+f.key} className={f.type==='boolean'?'inline-toggle setting-switch':'field'} key={f.key} role={f.type === 'multi' ? 'group' : undefined} aria-label={f.type === 'multi' ? t(f.label) : undefined}>
         <span>{t(f.label)}</span>
         {f.type === 'boolean' ? (
           <input
@@ -348,7 +361,7 @@ export function CharacterWizard({
             value={String(value ?? '')}
             onChange={(e) => update(e.target.value)}
           >
-            <option value="">{t('未选择')}</option>
+            {(featureId!=='avatar'||f.key!=='corner'||!value)&&<option value="">{t('未选择')}</option>}
             {(f.resource
               ? rows
               : (f.options ?? []).map((id: string) => ({ id, name: t(f.optionLabels?.[id] ?? id) }))
@@ -408,28 +421,23 @@ export function CharacterWizard({
       </label>
     </>
   );
-  const chatConnection = !draft.profileId && <details className="setup-capability">
-    <summary>{t('连接聊天模型')}</summary>
-    <QuickModel localRuntime={data.plugins.some((p: any) => p.id === 'local-models' && p.enabled)}
-      onReady={async profileId => { await act(async () => true, ''); change({ profileId }); }} />
-  </details>;
   const modelEditor = (
     <>
       <ModelChoice
         data={data}
         label="主会话模型"
-        value={draft.profileId}
-        inherit={false}
-        onChange={(profileId) => change({ profileId })}
+        value={draft.followDefault?'':draft.profileId}
+        inherit={!!defaultModel}
+        inheritLabel="跟随应用默认"
+        inheritValue={defaultModel}
+        onChange={(profileId)=>change({profileId:profileId||defaultModel,followDefault:!profileId})}
       />
-      {chatConnection}
-      <details className="setup-capability"><summary>{t('思考强度')}</summary>
+
       <ReasoningSelect
         value={draft.reasoning}
         profileId={draft.profileId || undefined}
         onChange={(value) => change({ reasoning: value as any })}
       />
-      </details>
       <details className="setup-capability">
         <summary>{t('主会话上下文')} · {compaction.triggerTokens?.toLocaleString()} tokens</summary>
         <div className="form-grid">
@@ -468,9 +476,6 @@ export function CharacterWizard({
       </details>}
       {canDelegate && <WorkContextSettings personaId={draft.persona.id} profileId={draft.profileId} features={draft.features} value={delegation}
         onChange={value => change({ configurations: { ...draft.configurations, delegation: value } })} />}
-      <Button secondary onClick={() => openSettings('backends')}>
-        {t('管理模型服务')}
-      </Button>
     </>
   );
   const featureEditor = (
@@ -505,13 +510,11 @@ export function CharacterWizard({
         <Button secondary onClick={() => openSettings('plugins')}>
           {t('管理插件')}
         </Button>
-        <Button secondary onClick={() => document.getElementById('role-plugin-tools')?.querySelector('input')?.focus()}>
-          {t('插件工具授权')}
-        </Button>
+        <Button secondary onClick={()=>openSettings('application-tools')}>{t('应用工具')}</Button>
       </div>
       {packages && <p>{packages.draft.persona.name}</p>}
       <p className="muted role-feature-scope-note">
-        {t('主会话负责交流、任务安排和偏好管理。文件、终端及业务操作由获授权的子任务执行。快捷查询需要伙伴与子任务同时授权。')}
+        {t('工具在设置中统一管理。为伙伴添加任务后，即可使用相应功能。')}
       </p>
       {!personaId && savedDrafts.length > 0 && (
         <label className="field">
@@ -543,21 +546,17 @@ export function CharacterWizard({
           </select>
         </label>
       )}
-      <RolePluginTools features={catalog.features} selectedFeatures={draft.features} toggleFeature={toggleFeature} catalog={data.mcpPermissionCatalog ?? []} plugins={data.plugins}
-        main={draft.toolPermissions}
-        workers={canDelegate ? (delegation?.toolPermissions as string[] | undefined) ?? [] : undefined}
-        onMain={(toolPermissions) => change({ independentToolGrants: true, toolPermissions })}
-        onWorkers={(permissions) => changeConfig('delegation', 'toolPermissions', permissions)}
-        configure={(target) => openSettings('plugins', target)} />
+      {catalog.features.filter((f:any)=>!f.presentation&&!f.taskTypes?.length).map((f:any)=>
+        <label key={f.id} className="inline-toggle"><input type="checkbox" checked={draft.features.includes(f.id)} onChange={e=>toggleFeature(f.id,e.target.checked)}/>{t(f.name)}</label>)}
     </>
   );
   const taskEditor = (
     <>
-      <div className="row wrap">
+      {!taskOnly&&<div className="row wrap">
         <Button secondary onClick={() => setChoosingTask(!choosingTask)}>
           {t('新建任务')}
         </Button>
-      </div>
+      </div>}
       {choosingTask && (
         <section className="task-type-picker">
           <label className="field">
@@ -570,27 +569,13 @@ export function CharacterWizard({
           </label>
           <div className="task-type-grid">
             {availableTasks
-              .filter((v: any) => v.canRemove && t(v.name).toLowerCase().includes(taskSearch.toLowerCase()))
+              .filter((v: any) => (v.canRemove || (v.instanceKey==='personaId'&&!draft.tasks.some(row=>row.type===v.id))) && t(v.name).toLowerCase().includes(taskSearch.toLowerCase()))
               .map((type: any) => (
                 <button
                   type="button"
                   key={type.id}
                   onClick={() => {
-                    change({
-                      tasks: [
-                        ...draft.tasks,
-                        {
-                          id: crypto.randomUUID(),
-                          type: type.id,
-                          settings: {
-                            ...type.defaults,
-                            name: t(type.name),
-                            enabled: false,
-                            personaId: draft.persona.id,
-                          },
-                        },
-                      ],
-                    });
+                    change(appendTask(draft,catalog,type,initialGoal));
                     setTaskIndex(draft.tasks.length);
                     setChoosingTask(false);
                   }}
@@ -607,7 +592,7 @@ export function CharacterWizard({
           </div>
         </section>
       )}
-      <div className="task-tabs">
+      {!taskOnly&&<div className="task-tabs">
         {draft.tasks.map((task, i) => {
           const registered = catalog.taskTypes.find((v: any) => v.id === task.type)?.items?.find((v: any) => v.id === task.id);
           return (
@@ -618,11 +603,12 @@ export function CharacterWizard({
             onClick={() => setTaskIndex(taskIndex === i ? -1 : i)}
           >
             {String(task.settings.name ?? task.type)} · {t(task.settings.enabled ? '已启用' : '已暂停')}
-            {registered?.state === 'failed' && ' · ' + t('需要检查')}
+            {registered?.state === 'failed' && ' · ' + t(registered.needsReconciliation?'结果待核对':'执行失败')}
             {registered?.nextAt && task.settings.enabled && <small>{t('下次运行')} · <AppTime at={registered.nextAt}/></small>}
           </button>
         ); })}
-      </div>
+      </div>}
+      {taskOnly&&initialTaskId&&!task&&<p>{t(removals.current.size?'保存后将移除该任务。':'任务不存在，请返回列表刷新。')}</p>}
       {task && type && (
         <div className="task-configuration">
           {!availableTasks.some((entry: any) => entry.id === type.id) && (
@@ -632,7 +618,7 @@ export function CharacterWizard({
             disabled={!availableTasks.some((entry: any) => entry.id === type.id)}
             className="task-fields"
           >
-            {personaId && type.items?.some((item: any) => item.id === task.id) && (
+            {!taskOnly && personaId && type.items?.some((item: any) => item.id === task.id) && (
               <Button
                 secondary
                 onClick={() =>
@@ -642,6 +628,8 @@ export function CharacterWizard({
                 {t('查看运行情况')}
               </Button>
             )}
+            {taskOnly&&type.goalField&&!initialTaskId?<details className="task-rename">
+             <summary>{t('任务名称')} · {String(task.settings.name)}</summary>
             <label className="field">
               <span>{t('任务名称')}</span>
               <input
@@ -657,7 +645,23 @@ export function CharacterWizard({
                 }
               />
             </label>
-            <label className="inline-toggle">
+            </details>:<>            <label className="field">
+              <span>{t('任务名称')}</span>
+              <input
+                value={String(task.settings.name ?? '')}
+                onChange={(e) =>
+                  change({
+                    tasks: draft.tasks.map((row, i) =>
+                      i === taskIndex
+                        ? { ...row, settings: { ...row.settings, name: e.target.value } }
+                        : row,
+                    ),
+                  })
+                }
+              />
+            </label>
+</>}
+            {!taskOnly&&<label className="inline-toggle">
               <input
                 type="checkbox"
                 checked={task.settings.enabled === true}
@@ -672,10 +676,10 @@ export function CharacterWizard({
                 }
               />
               {t('启用任务')}
-            </label>
+            </label>}
             <TaskModelPreview fields={type.fields} settings={task.settings} data={data}
               personaId={draft.persona.id} main={draft.profileId} routes={draft.routes} policy={draft.configurations.delegation ?? {}} />
-            <TaskFieldGroups fields={type.fields.filter(
+            <TaskFieldGroups compact={taskOnly} key={task.id} settings={task.settings} fields={type.fields.filter(
                 (f: any) => !['personaId', 'conversationId', 'reportConversationId'].includes(f.key),
               )} render={f => (
                 <TaskField
@@ -703,7 +707,10 @@ export function CharacterWizard({
                     change({
                       tasks: draft.tasks.map((row, i) =>
                         i === taskIndex
-                          ? { ...row, settings: { ...row.settings, [key]: value } }
+                          ? { ...row, settings: { ...row.settings, [key]: value,
+                            ...(taskOnly&&!initialTaskId&&key===type.goalField&&
+                              [t(type.name),String(row.settings[key]??'').split('\n')[0].slice(0,50)].includes(String(row.settings.name))
+                              ? {name:String(value??'').trim().split('\n')[0].slice(0,50)||t(type.name)}:{}) } }
                           : row,
                       ),
                     })
@@ -730,7 +737,7 @@ export function CharacterWizard({
               {taskPreview && <pre className="readable-pre">{taskPreview}</pre>}
             </section>
           )}
-          {type.canRemove && <Button
+          {type.canRemove && (!taskOnly || initialTaskId) && <Button
             secondary
             onClick={() => {
               removals.current.add(taskKey(task));
@@ -744,6 +751,37 @@ export function CharacterWizard({
       )}
     </>
   );
+  const saveTask=(enabled:boolean)=>act(async()=>{
+    const before=editBase.current!;
+    const tasks=draft.tasks.map((row,i)=>i===taskIndex?{...row,settings:{...row.settings,enabled}}:row);
+    const result=await rpc('persona.character.patch',{id:before.persona.id,
+      changes:editedCharacter(before,{...before,features:draft.features,tasks},removals.current),
+      requestId:requestId.current+'-'+Number(enabled)});
+    baseline.current=draft;
+    onComplete(result,tasks[taskIndex]);
+  },t(!task?'任务已移除':enabled?'任务已启用':'已保存为暂停，不会自动执行'));
+  if(taskOnly) return <div className="character-wizard">
+    <div className="page-title page-title-actions">
+      <h1>{t(initialTaskId?'编辑任务':'新建任务')}{!changeOwner&&' · '+draft.persona.name}</h1>
+      <button className="icon-button" aria-label={t('关闭')} onClick={()=>requestNavigation(onClose)}><Icon name="close"/></button>
+    </div>
+    <section className="card wizard-sheet">
+      {changeOwner&&<label className="field task-owner"><span>{t('伙伴')}</span>
+        <select value={personaId} onChange={e=>{
+          const owner=data.personas.find((p:any)=>p.id===e.target.value);
+          const requirement=String(task?.settings[type?.goalField]??initialGoal);
+          requestNavigation(()=>changeOwner(owner,requirement));
+        }}>{data.personas.map((p:any)=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+      {issue&&<p role="alert" className="warning">{issue}</p>}
+      {taskEditor}
+    </section>
+    {actionError&&<p role="alert" className="drawer-error">{actionError}</p>}
+    {(task||removals.current.size>0)&&<footer className="wizard-actions">
+      {task&&initialTaskId?<Button onClick={()=>saveTask(!!task.settings.enabled)}>{t('保存更改')}</Button>:task?<><Button secondary onClick={()=>saveTask(false)}>{t(initialTaskId&&task.settings.enabled?'暂停并保存':'保存为暂停')}</Button>
+      <Button onClick={()=>saveTask(true)}>{t(initialTaskId&&task.settings.enabled?'保存更改':'按计划启用')}</Button></>:
+      <Button onClick={()=>saveTask(false)}>{t('确认移除')}</Button>}
+    </footer>}
+  </div>;
   const summaryEditor = (
     <div className="role-summary">
       <h2>{draft.persona.name || t('未命名伙伴')}</h2>
@@ -831,7 +869,7 @@ export function CharacterWizard({
     </>
   );
   const extraSections = new Map<string, { id: string; title: string; order: number }>();
-  for (const item of catalog.features.filter((item: any) => draft.features.includes(item.id))) {
+  for (const item of catalog.features.filter((item: any) => draft.features.includes(item.id)||item.presentation)) {
     const presentation = item.presentation ?? {
       section: 'extensions',
       title: '扩展能力',
@@ -847,8 +885,8 @@ export function CharacterWizard({
   if (draft.features.some((id) => !feature(id)))
     extraSections.set('extensions', { id: 'extensions', title: '扩展能力', order: 100 });
   const sections = [
-    { id: 'profile', title: '伙伴资料' },
-    { id: 'features', title: '伙伴功能' },
+    { id: 'profile', title: '基本资料' },
+    { id: 'features', title: '扩展设置' },
     { id: 'model', title: '模型与权限' },
     ...['memory', 'tools', 'tasks', 'expression', 'appearance']
       .filter((id) => extraSections.has(id) || ['tasks', 'expression'].includes(id))
@@ -861,11 +899,21 @@ export function CharacterWizard({
         (entry) => !['memory', 'tools', 'tasks', 'expression', 'appearance'].includes(entry.id),
       )
       .sort((a, b) => a.order - b.order),
-    { id: 'summary', title: '配置概览' },
+
   ];
+  const executionSection = (id:string) => ['features','model','tools','extensions'].includes(id);
+  const category = (section:typeof sections[number]) => (
+    <button key={section.id} className={editorSection === section.id ? 'active' : ''}
+      aria-current={editorSection === section.id ? 'page' : undefined}
+      onClick={() => {setEditorSection(section.id);setSearch('')}}>
+      {t(section.title)}
+    </button>
+  );
   const stickerPolicy = (draft.configurations.chatstick?.channels ?? {}) as Record<string, boolean>;
   const renderFeatures = (section: string) => (
     <>
+      {catalog.features.filter((f:any)=>f.presentation?.section===section&&!f.presentation?.editor&&!f.taskTypes?.length&&f.id!=='delegation').map((f:any)=><label key={f.id} className="inline-toggle"><input type="checkbox" checked={draft.features.includes(f.id)} onChange={e=>toggleFeature(f.id,e.target.checked)}/>{t(f.name)}</label>)}
+      {catalog.features.filter((f:any)=>f.presentation?.section===section&&(!compactSection||!draft.features.includes(f.id))&&['avatar','chatstick'].includes(f.presentation.editor)).map((f:any)=><label key={f.id} className="inline-toggle"><input type="checkbox" checked={draft.features.includes(f.id)} onChange={e=>toggleFeature(f.id,e.target.checked)}/>{t(f.name)}</label>)}
       {catalog.features
         .filter(
           (item: any) =>
@@ -880,7 +928,7 @@ export function CharacterWizard({
         .map((item: any) => (
           <section key={item.id} className="role-settings-block" data-role-feature={item.id}>
             <h2>{t(item.name)}</h2>
-            {item.id === 'memory' && <p>{t('伙伴记忆已启用。可在伙伴资料中查看和纠正记忆。')}</p>}
+            {item.id === 'memory' && <p>{t('可以在伙伴菜单的「记忆与资料」中查看和纠正记忆。')}</p>}
             {item.presentation?.editor === 'chatstick' && (
               <>
                 <label className="field">
@@ -911,13 +959,15 @@ export function CharacterWizard({
                     </label>
                   ))}
                 </fieldset>
-                {personaId && <ChatStickView personaId={personaId} embedded />}
+                {personaId && editBase.current?.features.includes(item.id) && <ChatStickView personaId={personaId} embedded />}
               </>
             )}
             {item.presentation?.editor === 'avatar' ? (
               draft.features.includes('avatar') && (
                 <section>
-                  <AvatarAssets
+                  <SettingsFields title={feature('avatar')?.presentation?.optionsLabel??t('显示与动画参数')} fields={feature('avatar')?.fields.filter((f: any) => f.key !== 'assetDirectory') ?? []}
+                    render={(f: any) => field('avatar', f)} advanced={(f: any) => f.advanced === true} />
+                  <AvatarAssets collapsible
                     data={{
                       ...data,
                       avatarConfig: {
@@ -929,7 +979,7 @@ export function CharacterWizard({
                     personaId={personaId}
                     builtin={
                       <img
-                        src="/assets/starter-characters/aria/atlas.png"
+                        src={data.characters.find((c:any)=>c.id===personaId)?.package?.id==='echo-starter-coda'?'/assets/starter-characters/coda/atlas.png':'/assets/starter-characters/aria/atlas.png'}
                         alt={t('内置素材')}
                         style={{ maxHeight: 160, objectFit: 'contain' }}
                       />
@@ -960,12 +1010,10 @@ export function CharacterWizard({
                     }
                   />
                   </details>
-                  <SettingsFields fields={feature('avatar')?.fields.filter((f: any) => f.key !== 'assetDirectory') ?? []}
-                    render={(f: any) => field('avatar', f)} advanced={(f: any) => f.advanced === true} />
                 </section>
               )
             ) : (
-              <SettingsFields fields={item.fields.filter((f: any) => item.id !== 'delegation' || !delegationPermissionFields.includes(f.key))}
+              <SettingsFields title={item.presentation?.optionsLabel??t('{name}选项',{name:t(item.name)})} fields={item.fields.filter((f: any) => item.id !== 'delegation' || !delegationPermissionFields.includes(f.key))}
                 render={(f: any) => field(item.id, f)} advanced={(f: any) => f.advanced === true} />
             )}
             {data.inference.tasks
@@ -981,7 +1029,7 @@ export function CharacterWizard({
                   inheritLabel="使用主会话模型"
                   inheritValue={draft.profileId}
                   personaId={draft.persona.id}
-                  executor={task.id === inferenceTasks.review}
+                  executor={task.execution==='session'}
                   label={task.label}
                   value={draft.routes[task.id] ?? ''}
                   onChange={(value) => {
@@ -1010,6 +1058,25 @@ export function CharacterWizard({
           ))}
     </>
   );
+  if(compactSection)return <div className="quick-edit">
+    <div className="quick-body">
+      {compactSection==='model'?<><h2>{t('对话模型')}</h2>
+        <ModelChoice data={data} label="主会话模型" value={draft.followDefault?'':draft.profileId}
+         inherit={!!defaultModel} inheritLabel="跟随应用默认" inheritValue={defaultModel}
+         onChange={(profileId)=>change({profileId:profileId||defaultModel,followDefault:!profileId})}/>
+        <ReasoningSelect value={draft.reasoning} profileId={draft.profileId||undefined} onChange={value=>change({reasoning:value as any})}/>
+        <small>{t('仅用于这位伙伴的聊天。单独指定模型的任务保持原设置。')}</small></>
+        :compactSection==='profile'?profileEditor:<>{compactSection==='expression'&&expressionEditor}{renderFeatures(compactSection)}</>}
+      {issue&&<p className="warning" role="alert">{issue}</p>}
+    </div>
+    {actionError&&<p role="alert" className="drawer-error">{actionError}</p>}
+    <footer className="wizard-actions"><Button secondary onClick={()=>requestNavigation(onClose)}>{t('取消')}</Button>
+    <Button disabled={!draft.persona.name.trim()||sameData(draft,editBase.current)} onClick={()=>act(async()=>{
+      const changes=editedCharacter(editBase.current!,draft,removals.current);
+      const saved=await rpc('persona.character.patch',{id:personaId,changes,requestId:requestId.current});
+      baseline.current=draft;onComplete(saved);
+    },t('伙伴配置已保存'))}>{t('保存更改')}</Button></footer>
+  </div>;
   return (
     <div className={'character-wizard' + (personaId ? ' role-editor' : '')}>
       <div className="page-title page-title-actions">
@@ -1023,22 +1090,15 @@ export function CharacterWizard({
           <nav className="role-editor-nav" aria-label={t('伙伴设置分类')}>
             <input type="search" aria-label={t('查找伙伴设置')} placeholder={t('查找伙伴设置')} value={search} onChange={e => setSearch(e.target.value)} />
             {search.trim() && [...new Map([
-              ...catalog.features.filter((f: any) => draft.features.includes(f.id)).flatMap((f: any) => f.fields.map((v: any) => ({label:t(v.label), section:f.presentation?.section ?? 'extensions', task:-1}))),
-              ...draft.tasks.flatMap((row, index) => (catalog.taskTypes.find((type: any) => type.id === row.type)?.fields ?? []).map((f: any) => ({label:t(f.label),section:'tasks',task:index}))),
-              ...['主会话模型','思考强度','压缩触发上限（tokens）','工作目录与文件权限','子任务权限'].map(label => ({label:t(label),section:'model',task:-1})),
-            ].map((entry: {label:string;section:string;task:number}) => [entry.section + entry.task + entry.label,entry] as const)).values()].filter(entry => entry.label.toLowerCase().includes(search.trim().toLowerCase())).slice(0,12).map(entry =>
-              <button key={entry.section + entry.task + entry.label} onClick={() => { setEditorSection(entry.section); if (entry.task >= 0) setTaskIndex(entry.task); setSearch(''); requestAnimationFrame(() => revealSetting(entry.label)); }}>
+              ...catalog.features.filter((f: any) => draft.features.includes(f.id)).flatMap((f: any) => f.fields.map((v: any) => ({label:t(v.label),key:f.id+':'+v.key, section:f.presentation?.section ?? 'extensions', task:-1}))),
+              ...draft.tasks.flatMap((row, index) => (catalog.taskTypes.find((type: any) => type.id === row.type)?.fields ?? []).map((f: any) => ({label:t(f.label),key:f.key,section:'tasks',task:index}))),
+              ...['主会话模型','思考强度','压缩触发上限（tokens）','工作目录与文件权限','子任务权限'].map(label => ({label:t(label),key:undefined,section:'model',task:-1})),
+            ].map((entry: {label:string;key?:string;section:string;task:number}) => [entry.section + entry.task + (entry.key??entry.label),entry] as const)).values()].filter(entry => entry.label.toLowerCase().includes(search.trim().toLowerCase())).slice(0,12).map(entry =>
+              <button key={entry.section + entry.task + (entry.key??entry.label)} onClick={() => { setEditorSection(entry.section); if (entry.task >= 0) setTaskIndex(entry.task); setSearch(''); requestAnimationFrame(() => revealSetting(entry.label,document,entry.key)); }}>
                 {entry.label}{entry.task >= 0 && ' · ' + draft.tasks[entry.task].settings.name}</button>)}
-            {sections.map((section) => (
-              <button
-                key={section.id}
-                className={editorSection === section.id ? 'active' : ''}
-                aria-current={editorSection === section.id ? 'page' : undefined}
-                onClick={() => setEditorSection(section.id)}
-              >
-                {t(section.title)}
-              </button>
-            ))}
+            {sections.filter(s=>!executionSection(s.id)).map(category)}
+            <span className="editor-divider">{t('执行与扩展')}</span>
+            {sections.filter(s=>executionSection(s.id)).map(category)}
           </nav>
         ) : (
           <nav className="wizard-steps" hidden={!advancedCreation} aria-label={t('伙伴配置步骤')}>
@@ -1055,9 +1115,10 @@ export function CharacterWizard({
             ))}
           </nav>
         )}
-        <div className="role-editor-content">
+        <div className="role-editor-content" key={editorSection}>
           {issue && <p className="warning">{issue}</p>}
           <section className="card wizard-sheet">
+            {personaId && <h2 className="editor-heading">{t(sections.find(s=>s.id===editorSection)?.title??'伙伴资料')}</h2>}
             {personaId ? (
               editorSection === 'profile' ? (
                 profileEditor
@@ -1070,8 +1131,6 @@ export function CharacterWizard({
                   {renderFeatures('tasks')}
                   {taskEditor}
                 </>
-              ) : editorSection === 'summary' ? (
-                summaryEditor
               ) : (
                 <>
                   {editorSection === 'expression' && expressionEditor}
@@ -1079,8 +1138,7 @@ export function CharacterWizard({
                 </>
               )
             ) : step === 0 ? (
-              <>{profileEditor}<ModelChoice label="主会话模型" data={data} value={draft.profileId} inherit={false} onChange={(profileId) => change({ profileId })} />
-              {chatConnection}</>
+              <>{profileEditor}{(!defaultModel||advancedCreation)&&<ModelChoice label="主会话模型" data={data} value={draft.followDefault?'':draft.profileId} inherit={!!defaultModel} inheritLabel="跟随应用默认" inheritValue={defaultModel} onChange={(profileId)=>change({profileId:profileId||defaultModel,followDefault:!profileId})} />}</>
             ) : step === 1 ? (
               <>
                 {featureEditor}
@@ -1105,6 +1163,12 @@ export function CharacterWizard({
           </section>
         </div>
       </div>
+      {personaId&&<dialog ref={summaryDialog} className="settings-summary" aria-label={t('配置概览')}>
+        <div className="row between"><strong>{t('配置概览')}</strong>
+          <Button secondary onClick={()=>summaryDialog.current?.close()}>{t('关闭')}</Button>
+        </div>
+        {summaryEditor}
+      </dialog>}
       <footer className="wizard-actions">
         <details><summary>{t('草稿')}</summary><Button
           secondary
@@ -1118,6 +1182,7 @@ export function CharacterWizard({
           {t('保存草稿')}
         </Button></details>
         <span className="spacer" />
+        {personaId&&<Button secondary onClick={()=>summaryDialog.current?.showModal()}>{t('配置概览')}</Button>}
         {!personaId && step > 0 && (
           <Button secondary onClick={() => setStep(step - 1)}>
             {t('上一步')}

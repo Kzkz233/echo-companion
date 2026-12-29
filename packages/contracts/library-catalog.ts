@@ -9,11 +9,13 @@ export const browseLibrary = z.object({
   offset: z.number().int().min(0).default(0),
   limit: z.number().int().min(1).max(50).default(25),
   documentsOnly: z.boolean().optional(),
+  pendingOnly:z.boolean().optional(),
   refresh: z.boolean().default(false),
 });
 export type BrowseLibrary = z.infer<typeof browseLibrary>;
 export const catalogResult = z.object({
   importDestination: z.string().optional(),
+  batchLabel:z.string().optional(),
   knowledgeScopes: z
     .array(z.object({ vaultId: id, collectionId: id, title: z.string() }))
     .optional(),
@@ -38,6 +40,7 @@ export const catalogResult = z.object({
             id,
             title: z.string(),
             status: z.string().optional(),
+            pending:z.boolean().optional(),
             index: z.string().optional(),
             action: z
               .object({ label: z.string(), input: z.record(z.string(), z.unknown()) })

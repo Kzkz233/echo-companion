@@ -193,7 +193,7 @@ try {
     1,
   );
   await page.locator('[data-section="agenda"]').click();
-  await page.getByRole('heading', { name: '日历与提醒', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '日程', exact: true }).waitFor();
   assert.equal(await page.locator('.role-heading').count(), 0);
   assert.equal(await page.getByRole('tablist', { name: '伙伴能力' }).count(), 0);
   await page.screenshot({ path: join(project, 'test-results/shared-workbench-ui.png') });

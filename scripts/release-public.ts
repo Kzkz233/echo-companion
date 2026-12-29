@@ -12,10 +12,10 @@ import { availableSpace } from '../packages/kernel/update-transaction.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const publicPlugins = new Set([
-  'agenda', 'approvals', 'assets', 'asr', 'avatar', 'backup', 'browser-use', 'care', 'channels', 'chatstick', 'computer-use', 'delegation',
+  'agenda', 'approvals', 'assets', 'asr', 'avatar', 'backup', 'care', 'channels', 'chatstick', 'delegation',
   'documents', 'embeddings', 'files', 'groups', 'knowledge', 'local-models', 'mail', 'mail-actions',
   'mail-triggers', 'memory', 'notifications', 'observation', 'persona', 'qq', 'reflections',
-  'review', 'scheduler', 'semantic', 'worker-acp', 'worker-codex', 'worker-dsh', 'zotero',
+  'review', 'scheduler', 'semantic', 'worker-acp', 'worker-agy', 'worker-codex', 'worker-dsh', 'zotero',
 ]);
 const policySchema = z.object({
   publicCheckout: z.string().refine(isAbsolute),
@@ -123,7 +123,7 @@ async function auditInstaller(archive: string, directory: string) {
   const listing = run(policy.sevenZip, ['l', '-slt', '-sccUTF-8', '--', archive]).split(/^----------\s*$/m)[1];
   const paths = [...(listing ?? '').matchAll(/^Path = ([^\r\n]+)$/gm)].map(match => match[1].replaceAll('\\', '/'));
   if (paths.some(path => path.startsWith('/') || path.includes(':') || path.split('/').includes('..')) ||
-      !['echo-desktop.exe', 'echo-agent.cmd', 'runtime/dist/server.mjs', 'runtime/dist/cli.mjs',
+      !['echo-desktop.exe', 'echo-companion.cmd', 'echo-agent.cmd', 'runtime/dist/server.mjs', 'runtime/dist/cli.mjs',
         'runtime/node.exe', 'runtime/echo-native.exe', 'runtime/echo-avatar.exe'].every(path => paths.includes(path)))
     throw Error('Unexpected Windows installer payload');
   run(policy.sevenZip, ['x', '-y', '-bd', '-bso0', '-bsp0', '-o' + directory, '--', archive]);
@@ -158,7 +158,7 @@ try {
     await mkdir(portable);
     await cp(join(root, 'apps/desktop/target/release/echo-desktop.exe'), join(portable, 'Echo.exe'));
     await cp(join(root, 'dist/runtime'), join(portable, 'runtime'), { recursive: true, dereference: true });
-    await cp(join(root, 'dist/echo-agent.cmd'), join(portable, 'echo-agent.cmd'));
+    for(const name of ['echo-companion.cmd','echo-agent.cmd']) await cp(join(root,'dist',name),join(portable,name));
     await auditReleaseTree(portable, reference, rules);
     await createUpdatePackage(portable, join(files, update));
     const hashes = Object.fromEntries(await Promise.all(names.map(async name => [name, await hashing(join(files, name))])));

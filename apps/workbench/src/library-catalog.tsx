@@ -7,7 +7,7 @@ import { catalogResult, type CatalogResult } from '../../../packages/contracts/l
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 import { collectionPaths, KnowledgeTree } from './knowledge-tree.tsx';
-import { Button } from './ui.tsx';
+import { Button,useConfirm } from './ui.tsx';
 import './library-catalog.css';
 
 type View = Extract<FrontendPageEntry['view'], { type: 'catalog' }>;
@@ -37,9 +37,11 @@ export function LibraryCatalog({
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState(''),
     [showTree, setShowTree] = useState(true);
+  const confirm=useConfirm();
+  const [pendingOnly,filterPending]=useState(false);
   const [mode, setMode] = useState<'catalog' | 'body'>('catalog');
   const [loadedPage, setLoadedPage] = useState('');
-  const pageKey = JSON.stringify([page.id, scope, group, mode, offset]);
+  const pageKey = JSON.stringify([page.id, scope, group, mode, offset,pendingOnly,query]);
   const [force, setForce] = useState(false);
   const refresh = () => {
     setForce(true);
@@ -57,6 +59,7 @@ export function LibraryCatalog({
           input: {
             query: mode === 'body' ? '' : query,
             documentsOnly: mode === 'body' || undefined,
+            ...(pendingOnly&&mode==='catalog'?{pendingOnly:true}:{}),
             scope: scope || undefined,
             group: group || undefined,
             offset,
@@ -88,7 +91,7 @@ export function LibraryCatalog({
       current = false;
       clearTimeout(timer);
     };
-  }, [page.id, view.load, query, scope, group, offset, revision, mode]);
+  }, [page.id, view.load, query, scope, group, offset, revision, mode,pendingOnly]);
   useEffect(() => {
     if (!result?.sync?.pending) return;
     const timer = setTimeout(() => {
@@ -133,14 +136,35 @@ export function LibraryCatalog({
     setIssue('');
     setNotice('');
     try {
-      await rpc('frontend.invoke', { pageId: page.id, operation: view.action, input });
-      setNotice(t('请求已处理'));
+      const receipt=await rpc('frontend.invoke', { pageId: page.id, operation: view.action, input });
+      setNotice(t(receipt?.reused?'已复用已有正文':receipt?.jobId?'已提交入库，请查看附件状态':'请求已处理'));
       refresh();
     } catch (e) {
       setNotice(String(e instanceof Error ? e.message : e));
     } finally {
       setPending(false);
     }
+  };
+  const jobs=loadedPage===pageKey?result?.rows.flatMap(r=>r.files?.filter(f=>f.pending&&f.action)??[])??[]:[];
+  const batch=async()=>{
+    if(!view.action||!jobs.length||pending||busy)return;
+    const items=[...new Map(jobs.map(f=>[f.id,f])).values()];
+    if(!await confirm({title:t('处理本页待入库附件？'),
+      description:<><p>{t('按内容复用已有正文，其余按当前流程解析，可能产生费用。')}</p>
+      <p>{result?.importDestination} · {items.length}</p><details><summary>{t('查看附件')}</summary>{items.map(f=><p key={f.id}>{f.title}</p>)}</details></>}))return;
+    setPending(true);
+    let reused=0,queued=0;
+    const errors:string[]=[];
+    try{
+      for(const f of items){
+        setNotice(t('正在处理')+' '+(reused+queued+errors.length+1)+' / '+items.length);
+        try{
+          const response=await rpc('frontend.invoke',{pageId:page.id,operation:view.action,input:f.action!.input});
+          if(response?.reused)reused++;else queued++;
+        }catch(e){errors.push(f.title+' · '+(e as Error).message)}
+      }
+      setNotice([t('已复用')+' '+reused,t('已提交')+' '+queued,t('失败')+' '+errors.length,...errors.slice(0,3)].join(' · '));
+    }finally{setPending(false);setForce(false);setRevision(n=>n+1)}
   };
   const cell = (column: View['columns'][number], value: string) =>
     column.localized
@@ -249,6 +273,10 @@ export function LibraryCatalog({
             }}
           />
         )}
+        {mode==='catalog'&&result?.batchLabel&&view.action&&<>
+          <label className="inline-toggle"><input type="checkbox" checked={pendingOnly} disabled={pending} onChange={e=>{choose();filterPending(e.target.checked)}}/>{t(result.batchLabel)}</label>
+          {pendingOnly&&<Button disabled={busy||pending||!jobs.length} onClick={batch}>{t('处理本页')} · {jobs.length}</Button>}
+        </>}
         <button className="text-button" onClick={() => setShowTree((x) => !x)}>
           {t(showTree ? '隐藏目录树' : '显示目录树')}
         </button>

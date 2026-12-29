@@ -1,3 +1,5 @@
+import { WorkerLaunches } from './worker-launches.ts';
+import { dirname } from 'node:path';
 import { Executors } from "../orchestration/executors.ts";
 import { deliveryIdentity, replySubmission, type DeliveryPlan, type ReplySubmission } from '../contracts/delivery.ts';
 import { randomUUID, createHash } from 'node:crypto';
@@ -70,6 +72,7 @@ export class Router {
   readonly execution: ExecutionLedger;
   readonly attachments: Attachments;
   readonly backends = new Map<string, Backend>();
+  readonly workerLaunches: WorkerLaunches;
   readonly executors = new Executors(this.backends);
   useConversationRuntime(provider: Backend, runtime: Backend) {
     this.executors.bind(provider, runtime);
@@ -136,6 +139,7 @@ export class Router {
     readonly events: Events,
     readonly capabilities = new Capabilities(),
   ) {
+    this.workerLaunches = new WorkerLaunches(dirname(store.path),this);
     this.workSessions = new WorkSessions(this);
     this.taskResults = new TaskResults(this);
     this.interactions = new Interactions(events);
@@ -307,9 +311,6 @@ export class Router {
           kind: profile.kind,
           ...(model.generation.enabled && { executor: this.executors.describe(profile, this.backend(profile)) }),
           adapterId: profile.adapterId,
-          ...(profile.kind === 'dsh'
-            ? { dshSdkMode: profile.args.includes('sdk-minimal') ? 'minimal' : 'full' }
-            : {}),
           connectionName: connection?.name,
           available: true,
           workerOnly: this.inference.adapter(profile.adapterId!).workerOnly,
@@ -853,6 +854,9 @@ export class Router {
     );
     const model = this.inference.models().find((model) => model.id === profile.id),
       purpose = this.inference.task(task);
+    // Only workSessions.run establishes the active authority for scoped tool calls.
+    invariant(!(purpose?.requiresAppTools&&this.inference.adapter(profile.adapterId!).workerOnly),
+      'route_capability','此任务需要在已授权的工作会话中执行。');
     invariant(
       model && purpose && this.inference.compatible(model, purpose),
       'route_capability',
@@ -939,20 +943,22 @@ export class Router {
     this.locks.add(conversationId);
     let switching = false;
     try {
-      // Pi restores Echo's structured session at execution time, with the same
-      // compaction policy. Selecting another language model is not a full export
-      // into an external host and must not require all lifetime history to fit.
-      const history = backend.kind === 'pi' ? [] : await this.input(this.store.modelMessages(conversationId));
-      invariant(
-        profile.vision || !history.some((message) => message.images?.length),
-        'vision_required',
-        '此会话含图片，请选择支持图片输入的目标模型。',
-      );
-      invariant(
-        history.reduce((n, m) => n + renderMessageText(m).length, 0) <= profile.contextChars,
-        'migration_context_limit',
-        '完整历史超过目标后端预算；未截断或切换，请先调整预算。',
-      );
+      // Only a backend that imports history at bind time needs a full export.
+      // Other backends receive their bounded context at execution (Pi or ACP).
+      let history: ModelInput[] = [];
+      if (backend.createSession) {
+        history = await this.input(this.store.modelMessages(conversationId));
+        invariant(
+          profile.vision || !history.some((message) => message.images?.length),
+          'vision_required',
+          '此会话含图片，请选择支持图片输入的目标模型。',
+        );
+        invariant(
+          history.reduce((n, m) => n + renderMessageText(m).length, 0) <= profile.contextChars,
+          'migration_context_limit',
+          '完整历史超过目标后端预算；未截断或切换，请先调整预算。',
+        );
+      }
       signal.throwIfAborted();
       this.store.saveBinding(pending);
       switching = true;
@@ -1353,6 +1359,7 @@ export class Router {
       const respond = (value: ReplySubmission) => {
         combined.throwIfAborted();
         invariant(this.store.binding(conversation.id)?.epoch === run!.epoch, 'stale_epoch', '旧绑定结果不再投递。');
+        invariant(!this.taskResults.deferred(run!), 'report_deferred', '已安排返工，等待新结果后再汇报。');
         const reply = replySubmission.parse(value);
         const target = targets.find(({ id }) => id === reply.targetId);
         invariant(delivery && target, 'reply_target', '该目标不在本轮授权范围内。');
@@ -1390,7 +1397,9 @@ export class Router {
           ...(details.size ? { contextDetails: [...details.values()] } : {}),
           sessionId: binding.sessionId,
           requestId: input.requestId,
+          ...(source === 'handoff' ? { reportDeferred: () => this.taskResults.deferred(run!) } : {}),
           principal: {
+            runId:run.id,
             conversationId: conversation.id,
             personaId: conversation.personaId,
           },
@@ -1519,7 +1528,8 @@ export class Router {
   private complete(run: Run, result: GenerateResult, binding: Binding, finals: Message[] = []) {
     const targets = (run.meta.delivery as DeliveryPlan | undefined)?.targets.filter((target) => target.ready) ?? [];
     const text = result.text.trim();
-    const silent = ['observation', 'care'].includes(run.source) && (!text || text === observationSilence);
+    const deferred = this.taskResults.deferred(run);
+    const silent = deferred || ['observation', 'care'].includes(run.source) && (!text || text === observationSilence);
     if (targets.length && (finals.length || !silent)) {
       const finished = new Set(finals.map((message) => (message.meta.delivery as DeliveryPlan).targets[0]?.id));
       invariant(targets.every(({ id }) => finished.has(id)), 'reply_incomplete', '模型未通过 echo_respond 完成所有渠道的回复。');
@@ -1536,7 +1546,7 @@ export class Router {
             : 'empty'
         : undefined;
     const careSilence = run.source === 'care' && answer === observationSilence;
-    const reply = observationOutcome === 'skip' || careSilence ? '' : decorated.text;
+    const reply = deferred || observationOutcome === 'skip' || careSilence ? '' : decorated.text;
     const completed: Run = {
       ...run,
       state: 'succeeded',
@@ -1549,6 +1559,7 @@ export class Router {
         ...(result.metrics ? { generationMetrics: result.metrics } : {}),
         ...(observationOutcome ? { observationOutcome } : {}),
         ...(careSilence ? { careOutcome: 'skip' } : {}),
+        ...(deferred ? { reportDeferred: true } : {}),
         ...(result.execution ? { execution: result.execution } : {}),
       },
     };

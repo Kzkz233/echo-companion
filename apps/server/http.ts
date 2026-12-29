@@ -1,5 +1,3 @@
-import { clientAccess } from './query-clients.ts';
-import { lookupInput } from '../../packages/orchestration/coordinator.ts';
 import { listenBrowserHttp } from '../../packages/kernel/http-listener.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -11,19 +9,15 @@ import { EchoError } from '../../packages/contracts/index.ts';
 import { internal } from '../../packages/kernel/registry.ts';
 import { Application } from './application.ts';
 import { version } from '../../packages/contracts/version.ts';
-import { echoToolPermissions } from '../../packages/kernel/tool-access.ts';
-import type { AgentPrincipal } from '../../packages/contracts/index.ts';
 import { extensionCsp } from '../../packages/kernel/frontend-document.ts';
-import { cliRequest } from './cli-rpc.ts';
+import { cliRequest,cliProof } from './cli-rpc.ts';
 
 export async function serve(
   app: Application,
   options: { port?: number; webRoot: string; token?: string },
 ) {
   const token = options.token ?? randomBytes(32).toString('base64url');
-  const harnessPrincipals = new Map<string, AgentPrincipal>();
-  const leases=new Map<string,import('../../packages/kernel/tool-access.ts').HarnessLease>();
-  const principalTokens = new Map<string, string>();
+  const ownerToken=randomBytes(32).toString('base64url');
   const authorized = (req: IncomingMessage, credential: string) => {
     const received = Buffer.from((req.headers.authorization ?? '').replace(/^Bearer /, ''));
     const expected = Buffer.from(credential);
@@ -53,7 +47,7 @@ export async function serve(
       res.setHeader('Vary', 'Origin');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Authorization, Content-Type, MCP-Protocol-Version, Mcp-Session-Id',
+        'Authorization, Content-Type',
       );
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     }
@@ -70,23 +64,11 @@ export async function serve(
       res.end(JSON.stringify({ ok: true, version }));
       return;
     }
-    const bearer = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-    const harnessPrincipal =
-      url.pathname === '/mcp' ? harnessPrincipals.get(bearer) : undefined;
-    const harness = Boolean(harnessPrincipal);
-    const client=url.pathname==='/mcp' ? clientAccess(app,bearer) : undefined;
-    if (['/rpc', '/events', '/mcp', '/cli'].includes(url.pathname) && !authorized(req, token) && !harness && !client) {
-      res.writeHead(401).end();
-      return;
-    }
-    if (harnessPrincipal) {
-      const conversation = app.store.conversation(harnessPrincipal.conversationId);
-      if (!conversation || conversation.personaId !== harnessPrincipal.personaId) {
-        harnessPrincipals.delete(bearer);
-        res.writeHead(401).end();
-        return;
-      }
-    }
+    if (url.pathname === '/mcp') { res.writeHead(404).end(); return; }
+    if (['/rpc','/events'].includes(url.pathname) && !authorized(req,token)) { res.writeHead(401).end(); return; }
+    const visitor=url.pathname==='/cli'&&!authorized(req,ownerToken);
+    const credential=visitor ? /^Bearer (ec_[\w-]{43})$/.exec(req.headers.authorization??'')?.[1] : undefined;
+    if(visitor&&(!credential||!app.cliAccess.authenticate(credential))){res.writeHead(401).end();return;}
     try {
       if (url.pathname.startsWith('/extension-view/') && req.method === 'GET') {
         const ticket = url.pathname.slice('/extension-view/'.length);
@@ -95,10 +77,6 @@ export async function serve(
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Content-Security-Policy', extensionCsp);
         res.end(html);
-        return;
-      }
-      if (url.pathname === '/mcp' && req.method !== 'POST') {
-        res.writeHead(405, { Allow: 'POST' }).end();
         return;
       }
       if (url.pathname === '/events' && req.method === 'GET') {
@@ -171,7 +149,7 @@ export async function serve(
         stream.pipe(res);
         return;
       }
-      if (req.method === 'POST' && ['/rpc', '/mcp', '/cli'].includes(url.pathname)) {
+      if (req.method === 'POST' && ['/rpc', '/cli'].includes(url.pathname)) {
         if (url.pathname === '/cli' && origin) {
           res.writeHead(403).end();
           return;
@@ -187,53 +165,6 @@ export async function serve(
           chunks.push(chunk);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (url.pathname === '/mcp') {
-          const [{ McpServer }, { StreamableHTTPServerTransport }] = await Promise.all([
-            import('@modelcontextprotocol/sdk/server/mcp.js'),
-            import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
-          ]);
-          const mcp = new McpServer({ name: 'echo', version });
-          const lease = leases.get(bearer);
-          const caller = {
-            kind: 'mcp' as const,
-            permissions: echoToolPermissions(
-              app.store,
-              !harness || Boolean(lease),
-              harnessPrincipal,
-              app.plugins.characterPermissions(),
-            ),
-            ...(harnessPrincipal ?? {}),
-          };
-          if(lease)caller.permissions=new Set([...caller.permissions].filter(p=>lease.readPermissions.includes(p)));
-          if(client) mcp.registerTool('echo_lookup',{
-            description:client.options.map(o=>o.topic+' · '+o.description).join('\n'),
-            inputSchema:lookupInput.extend({topic:z.enum(client.options.map(o=>o.topic))}),
-          },async value=>({content:[{type:'text',text:JSON.stringify(await client.run(value))}]}));
-          else for (const op of app.registry.list(caller, true))
-            mcp.registerTool(
-              op.name.replaceAll('.', '_'),
-              { description: op.description, inputSchema: op.input as any },
-              async (input: any) => ({
-                content: [
-                  {
-                    type: 'text' as const,
-                    text: JSON.stringify(await app.registry.call(op.name, input, caller,lease?.signal)),
-                  },
-                ],
-              }),
-            );
-          const transport = new StreamableHTTPServerTransport({
-            sessionIdGenerator: undefined,
-            enableJsonResponse: true,
-          });
-          await mcp.connect(transport);
-          res.on('finish', () => {
-            void transport.close();
-            void mcp.close();
-          });
-          await transport.handleRequest(req, res, body);
-          return;
-        }
         const request = z
           .object({
             jsonrpc: z.literal('2.0'),
@@ -242,10 +173,19 @@ export async function serve(
             params: z.unknown().default({}),
           })
           .parse(body);
+        const client=credential?app.cliAccess.authenticate(credential):undefined;
+        if(visitor&&!client){res.writeHead(401).end();return;}
         const result = url.pathname === '/cli'
-          ? await cliRequest(app, request.method, request.params)
+          ? await cliRequest(app, request.method, request.params,client)
           : await app.registry.call(request.method, request.params, { ...internal, kind: 'ui' });
         res.setHeader('Content-Type', 'application/json');
+        if(client){
+          app.cliAccess.used(client,request.method);
+          if(client.runId){
+            const receipt=cliProof(request.method,request.params,result);
+            if(receipt)app.router.execution.confirmed(client.runId,receipt);
+          }
+        }
         res.end(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));
         return;
       }
@@ -265,6 +205,7 @@ export async function serve(
           '.css': 'text/css',
           '.json': 'application/json',
           '.png': 'image/png',
+          '.webp': 'image/webp',
           '.svg': 'image/svg+xml',
           '.woff2': 'font/woff2',
         };
@@ -295,39 +236,14 @@ export async function serve(
   });
   await listenBrowserHttp(server,options.port??0);
   const port = (server.address() as any).port as number;
-  const removeConversationListener = app.events.subscribe((event) => {
-    if (event.type !== 'conversation.deleted') return;
-    const conversationId = event.data.conversationId as string;
-    const key = principalTokens.get(conversationId);
-    if (key) harnessPrincipals.delete(key);
-    principalTokens.delete(conversationId);
-  });
-  app.bindHarnessMcp((principal,lease) => {
-    if(lease) {
-      lease.signal.throwIfAborted();
-      const temporary=randomBytes(32).toString('base64url');
-      leases.set(temporary,lease);harnessPrincipals.set(temporary,principal);
-      lease.signal.addEventListener('abort',()=>{leases.delete(temporary);harnessPrincipals.delete(temporary)},{once:true});
-      return {url:'http://127.0.0.1:'+port+'/mcp',token:temporary};
-    }
-    const previous = principalTokens.get(principal.conversationId);
-    if (previous && harnessPrincipals.get(previous)?.personaId === principal.personaId)
-      return { url: `http://127.0.0.1:${port}/mcp`, token: previous };
-    if (previous) harnessPrincipals.delete(previous);
-    const bridgeToken = randomBytes(32).toString('base64url');
-    harnessPrincipals.set(bridgeToken, principal);
-    principalTokens.set(principal.conversationId, bridgeToken);
-    return { url: `http://127.0.0.1:${port}/mcp`, token: bridgeToken };
-  });
+  app.cliAccess.listen('http://127.0.0.1:'+port);
   return {
     server,
     port,
     token,
+    ownerToken,
     close: async () => {
-      removeConversationListener();
-      app.bindHarnessMcp(undefined);
-      harnessPrincipals.clear();
-      principalTokens.clear();
+      app.cliAccess.listen('');
       for (const res of connections) res.end();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

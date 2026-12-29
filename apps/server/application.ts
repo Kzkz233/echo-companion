@@ -1,11 +1,10 @@
-import { installClientManagement } from './query-clients.ts';
+import {providerSnapshot} from '../../packages/kernel/provider-snapshot.ts';
 import { installCoordinator } from '../../packages/orchestration/coordinator.ts';
 import { Maintenance, contributeMaintenance } from '../../packages/kernel/maintenance.ts';
 import { occurrenceHistory } from '../../packages/kernel/schedule-policy.ts';
 import { latestFailedTaskExecutions, recordedTasks, taskExecutionFailures, taskHistory } from '../../packages/kernel/task-history.ts';
-import { Deliveries, defaultOutputTargets } from '../../packages/kernel/delivery.ts';
-import { modelFieldsForTask, configuredTaskModel } from '../../packages/contracts/task-model.ts';
-import { characterSettings } from '../../packages/kernel/characters.ts';
+import { Deliveries, defaultOutputTargets, migratedOutputTargets } from '../../packages/kernel/delivery.ts';
+import { registerModelResources } from './model-resources.ts';
 import { characterActive, characterEnabled } from '../../packages/kernel/characters.ts';
 import { ensureBundledEmbedding } from './bundled-models.ts';
 import { registerChatSetup } from './chat-setup.ts';
@@ -35,7 +34,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { conversationPermissions, hostAnswerSchema } from '../../packages/contracts/interaction.ts';
-import { echoToolPermissions, migrateRoleToolGrants, type HarnessMcpProvider } from '../../packages/kernel/tool-access.ts';
+import { echoToolPermissions, workerSelection, migrateRoleToolGrants, readToolPolicy } from '../../packages/kernel/tool-access.ts';
 import { projectRoot } from '../../packages/backends/project-root.ts';
 import {
   id,
@@ -67,6 +66,9 @@ import { Capabilities } from '../../packages/kernel/capabilities.ts';
 import { Clock } from '../../packages/kernel/clock.ts';
 import { Jobs } from '../../packages/kernel/jobs.ts';
 import { Lifecycle } from '../../packages/kernel/lifecycle.ts';
+import { workBridge } from '../../packages/kernel/work-bridge.ts';
+import { CliAccess } from '../../packages/kernel/cli-access.ts';
+import { accessCatalog } from './cli-operations.ts';
 import { CliCatalog } from '../../packages/kernel/cli-catalog.ts';
 import { Badges, badgeRead } from '../../packages/kernel/badges.ts';
 import { Files } from '../../plugins/files/index.ts';
@@ -79,19 +81,19 @@ import { Documents } from '../../plugins/documents/index.ts';
 import { SpeechRecognition } from '../../plugins/asr/index.ts';
 import { Mailbox } from '../../plugins/mail/index.ts';
 import { zoteroPlugin } from '../../plugins/zotero/index.ts';
-import { browserPlugin } from '../../plugins/browser-use/index.ts';
-import { computerPlugin } from '../../plugins/computer-use/index.ts';
 import { Backups } from '../../plugins/backup/index.ts';
 import { Notifications } from '../../plugins/notifications/index.ts';
 import { Approvals } from '../../plugins/approvals/index.ts';
 import { MailActions } from '../../plugins/mail-actions/index.ts';
 import { SemanticSearch } from '../../plugins/semantic/index.ts';
 import { ApiBackend } from '../../packages/backends/api.ts';
-import { CodexBackend } from '../../packages/backends/codex.ts';
+import { codexPort, dshPort, localCodex, localDsh } from '../../packages/backends/acp-presets.ts';
 import { AcpBackend } from '../../packages/backends/acp.ts';
 import acpWorkerManifest from '../../plugins/worker-acp/echo-plugin.json' with { type: 'json' };
-import { DshBackend } from '../../packages/backends/dsh.ts';
 import { workerPlugin } from '../../packages/backends/worker-plugin.ts';
+import { WorkerLaunches } from '../../packages/kernel/worker-launches.ts';
+import { resolveCodexCommand } from '../../packages/backends/codex-command.ts';
+import { antigravityPlugin, adoptAntigravity } from '../../plugins/worker-agy/index.ts';
 import codexWorkerManifest from '../../plugins/worker-codex/echo-plugin.json' with { type: 'json' };
 import dshWorkerManifest from '../../plugins/worker-dsh/echo-plugin.json' with { type: 'json' };
 import { Knowledge } from '../../plugins/knowledge/index.ts';
@@ -115,6 +117,7 @@ export class Application {
   readonly jobs: Jobs;
   readonly lifecycle: Lifecycle;
   readonly cli: CliCatalog;
+  readonly cliAccess: CliAccess;
   readonly badges: Badges;
   readonly store: Store;
   readonly events = new Events();
@@ -124,6 +127,7 @@ export class Application {
   readonly clock = new Clock();
   readonly plugins = new PluginManager(this.registry, this.capabilities);
   readonly router: Router;
+  readonly workerLaunches: WorkerLaunches;
   readonly secrets: Secrets;
   readonly api: ApiBackend;
   readonly knowledge: Knowledge;
@@ -161,7 +165,7 @@ export class Application {
   readonly updates: Updates;
   readonly modelNetwork: ReturnType<typeof createModelNetwork>;
   private closing = false;
-  private harnessMcp?: HarnessMcpProvider;
+
   private constructor(
     readonly runtime: string,
     readonly project: string,
@@ -201,6 +205,7 @@ export class Application {
       checkConnection: async (profile) => ({ ...(await this.api.checkConnection(profile)), kind: 'pi' }),
       capabilities: (profile) => ({
         contextManagement: 'echo',
+        enforcesReadOnly: true,
         outputLimit: true,
         events: true,
         steer: true,
@@ -218,45 +223,16 @@ export class Application {
     } satisfies Backend;
     this.router.backends.set('pi', piRuntime);
     this.router.useConversationRuntime(this.api, piRuntime);
-    const codexWorker = workerPlugin(
-      codexWorkerManifest,
-      this.router,
-      () =>
-        new CodexBackend(runtime, this.store, {
-          list: (principal) => {
-            const caller = {
-              kind: 'mcp' as const,
-              permissions: echoToolPermissions(
-                this.store,
-                false,
-                principal,
-                this.plugins.characterPermissions(),
-              ),
-              ...principal,
-            };
-            return this.registry.list(caller, true);
-          },
-          call: (principal, name, input, signal) => {
-            const caller = {
-              kind: 'mcp' as const,
-              permissions: echoToolPermissions(
-                this.store,
-                false,
-                principal,
-                this.plugins.characterPermissions(),
-              ),
-              ...principal,
-            };
-            return this.registry.call(name, input, caller, signal);
-          },
-        }),
-      'app-server',
-    );
-    const dshWorker = workerPlugin(dshWorkerManifest, this.router, () => {
-      const backend = new DshBackend(runtime, this.store, (ref) => this.secrets.get(ref));
-      backend.setEchoMcp(this.harnessMcp);
-      return backend;
-    }, 'dsh-sdk');
+    this.cliAccess=new CliAccess(runtime,(r,url,ticket)=>r.principal&&workBridge(this.store,this.registry,
+      principal=>echoToolPermissions(this.store,false,principal,this.plugins.characterPermissions()),r.principal,r.signal,url,ticket));
+    this.cliAccess.register(this.registry,()=>accessCatalog(this));
+    const launches=this.workerLaunches=this.router.workerLaunches;
+    launches.register(this.registry);
+    const codexWorker=workerPlugin(codexWorkerManifest,this.router,launches,()=>codexPort(runtime,this.store,this.cliAccess.worker),
+      {resolve:p=>resolveCodexCommand(p.command,[]),catalog:{command:'codex'},
+        installed:(p,program)=>this.cliAccess.localWorker(p)===true && localCodex(p,program)});
+    const dshWorker=workerPlugin(dshWorkerManifest,this.router,launches,()=>dshPort(runtime,this.store,ref=>this.secrets.get(ref),this.cliAccess.worker),
+      {catalog:{command:'dsh'},installed:(p,program)=>this.cliAccess.localWorker(p)!==false && localDsh(p,program,runtime)});
     installCoreInference(this.router.inference, this.router.backends, this.api);
     this.embeddings = new Embeddings(this.router);
     this.localResources = new LocalModelPool(()=>localRuntimeConfig.parse(this.store.get('models.config',this.store.get('local-models.config',{}))));
@@ -278,8 +254,17 @@ export class Application {
     this.lifecycle.register();
     this.cli = new CliCatalog(core, this.registry);
     this.badges = new Badges(core, this.store);
-    this.registry.register({ name: 'frontend.badges', owner: 'core', description: '读取页面未读标记', input: z.object({}), output: z.unknown(), permission: 'system.read', mcp: false, run: () => this.badges.snapshot() });
-    this.registry.register({ name: 'frontend.read', owner: 'core', description: '确认已查看页面内容', input: badgeRead, output: z.unknown(), permission: 'system.write', mcp: false, run: v => this.badges.read(v.page, v.personaId, v.cursors) });
+    const point='core.ui.overview@1';
+    core.define({id:point,description:'首页摘要',input:z.object({}),output:z.array(z.object({title:z.string().max(500),time:z.string().optional()})).max(8),providePermission:'ui.contribute',consumePermission:'ui.read'});
+    this.registry.register({name:'frontend.overview',owner:'core',permission:'system.read',agentTool:false,description:'读取首页摘要',input:z.object({}),output:z.unknown(),run:async()=>{
+      const cards=await Promise.all(core.list(point).filter(x=>x.state==='active').map(async p=>({
+        id:p.id,title:p.label,page:this.plugins.plugins.get(p.owner)?.manifest.views?.[0],
+        rows:await providerSnapshot(s=>core.invoke(point,p.id,{},s)).catch(()=>[]) as any[]
+      })));
+      return cards.filter(c=>c.page&&c.rows.length);
+    }});
+    this.registry.register({ name: 'frontend.badges', owner: 'core', description: '读取页面未读标记', input: z.object({}), output: z.unknown(), permission: 'system.read', agentTool: false, run: () => this.badges.snapshot() });
+    this.registry.register({ name: 'frontend.read', owner: 'core', description: '确认已查看页面内容', input: badgeRead, output: z.unknown(), permission: 'system.write', agentTool: false, run: v => this.badges.read(v.page, v.personaId, v.cursors) });
     core.provide('core.ui.badges@1', 'core.chat-badges', '聊天未读', () => {
       const rows = this.store.db.prepare(`SELECT json_extract(o.data,'$.personaId') personaId,MAX(r.rowid) sequence,
         MAX(COALESCE(json_extract(r.data,'$.updatedAt'),json_extract(r.data,'$.createdAt'))) at FROM documents r
@@ -389,7 +374,8 @@ export class Application {
     for (const plugin of [
       codexWorker,
       dshWorker,
-      workerPlugin(acpWorkerManifest,this.router,()=>new AcpBackend(runtime,()=>this.harnessMcp),'acp-stdio'),
+      antigravityPlugin(runtime,this.router,launches,this.cliAccess.worker,p=>this.cliAccess.localWorker(p,'acp')===true),
+      workerPlugin(acpWorkerManifest,this.router,launches,()=>new AcpBackend(runtime,undefined,this.cliAccess.worker),{catalog:{defaultModel:'default'}}),
       new Groups(this.store, this.router, this.events).plugin(),
       chatStickPlugin(this.store, this.files, this.router),
       this.care.plugin(),
@@ -398,8 +384,6 @@ export class Application {
       this.mailTriggers.plugin(),
       this.backups.plugin(),
       zoteroPlugin(this.store,this.secrets,this.files,this.knowledge),
-      browserPlugin(this.store,this.router.attachments),
-      computerPlugin(this.store,nativePath,runtime),
       this.approvals.plugin(),
       this.qq.plugin(),
       new MailActions(this.store, this.mail, this.approvals).plugin(),
@@ -484,6 +468,7 @@ export class Application {
         'delegation',
         'worker-codex',
         'worker-dsh',
+        'worker-agy',
       ];
       const intent = options.plugins
         ? Object.fromEntries(options.plugins.map((id) => [id, true]))
@@ -491,16 +476,24 @@ export class Application {
             'plugins.intent',
             Object.fromEntries(defaults.map((id) => [id, true])),
           );
+      for(const retired of ['computer-use','browser-use'])delete intent[retired];
       // Preserve configured host connections, including explicitly disabled workers.
       if (!options.plugins)
         app.store.transaction(() => {
           for (const connection of app.router.inference.connections()) {
+            const agy=adoptAntigravity(connection);
+            if(agy && intent['worker-agy']!==false && intent['worker-acp']!==false){
+              app.store.put('connections',agy.id,agy);
+              intent['worker-agy']=true;
+              continue;
+            }
             const kind = (
               {
                 'core.codex': 'codex',
                 'core.dsh': 'dsh',
                 'worker-codex.provider': 'codex',
                 'worker-dsh.provider': 'dsh',
+                'worker-agy.provider': 'agy',
               } as Record<string, string>
             )[connection.adapterId];
             if (!kind) continue;
@@ -546,6 +539,9 @@ export class Application {
           app.store.set('core.taskSystem.adopted.v1', true);
         });
       }
+      // Owners may register overdue timers during activation. No catch-up can run
+      // until all providers, grants, recipients and model bindings have been restored.
+      app.clock.pause();
       await app.plugins.restore(intent);
       if (!options.plugins && app.store.get('setup.bundledEmbedding.pending', false)) {
         await ensureBundledEmbedding(app);
@@ -554,14 +550,17 @@ export class Application {
       if (!options.plugins) migrateRoleToolGrants(app.store, app.plugins.characterPermissions());
       if (!options.plugins) await app.migrateTaskRecipients();
       await app.router.inference.refresh();
+      if(!options.plugins)await app.workerLaunches.migrateInstalled();
       if (app.plugins.active.has('observation')) app.observations.pinExistingDestinations();
       if (!options.plugins && app.store.documents<any>('characters').some(c=>
         ['echo-starter-hina','echo-starter-miyu'].includes(c.package?.id) || app.store.get('starter.art.pending.'+c.id,false))) {
         await app.registry.call('characters.examples.refresh',{requestId:randomUUID()},internal).catch(error=>
           app.events.emit('starter.refresh.failed',{message:error instanceof Error ? error.message : String(error)}));
       }
+      app.events.emit('runtime.ready', {});
       app.router.resumeSubmissions();
       app.deliveries.flush();
+      app.clock.resume();
       return app;
     } catch (error) {
       await app.close().catch(() => {});
@@ -586,13 +585,12 @@ export class Application {
         });
   }
   private coreOperations() {
-    installClientManagement(this);
+
     const outputs: Record<string, z.ZodType> = {
       'connections.save': connectionSchema,
       'connections.delete': z.object({ deleted: z.boolean() }),
       'connections.authenticate': z.record(z.string(), z.unknown()),
       'profiles.save': modelProfileSchema,
-      'profiles.delete': z.object({ deleted: z.boolean() }),
       'routes.save': z.record(id, id),
     };
     const op = (
@@ -601,7 +599,7 @@ export class Application {
       input: z.ZodType,
       permission: string,
       run: (v: any, c: any, s: AbortSignal) => any,
-      mcp = false, roleOnly = false,
+      agentTool = false, roleOnly = false,
     ) =>
       this.registry.register({
         name,
@@ -610,7 +608,7 @@ export class Application {
         output: outputs[name] ?? z.unknown(),
         permission,
         owner: 'core',
-        mcp, roleOnly,
+        agentTool, roleOnly,
         run,
       });
     op(
@@ -635,15 +633,29 @@ export class Application {
       true,
     );
     for (const [name, view] of [['automation.catalog', undefined], ['automation.types','definition'], ['automation.instances','instances']] as const) {
-      op(name, '读取自动化任务', z.object({ type:id.optional() }), 'automation.read', async (value, _caller, signal) => {
+      op(name, '读取自动化任务', z.object({ type:id.optional(), brief:z.boolean().optional() }), 'automation.read', async (value, _caller, signal) => {
         const catalog = await this.automation.catalog(signal, view, value.type);
-        if (view === 'definition') return { ...catalog, sources:this.triggerActions.sources() };
+        if (view === 'definition') return value.brief
+          ? {unavailable:catalog.unavailable,types:catalog.types.map(({id,name,owner,scope,statusPage,canRemove})=>
+              ({id,name,owner,scope,statusPage,canRemove,fields:[],defaults:{},items:[]}))}
+          : { ...catalog, sources:this.triggerActions.sources() };
         const failures = latestFailedTaskExecutions(this.store, value.type);
+        const readiness=await this.workerLaunches.readiness(catalog.types.flatMap(t=>t.items));
+        const waiting = new Set(this.router.workSessions.list().filter(w=>w.state==='waiting')
+          .map(w=>JSON.stringify([w.origin.type,w.origin.id,w.personaId])));
         const types = catalog.types.map(type => {
           const items = type.items.map(item => {
             const personaId = item.personaId || item.settings?.personaId as string | undefined || this.store.conversation(String(item.settings?.conversationId ?? ''))?.personaId;
-            const lastFailedExecutionAt = failures.get(JSON.stringify([type.id, item.id, personaId]));
-            const row = { ...item, lastFailedExecutionAt };
+            const failedAt = failures.get(JSON.stringify([type.id, item.id, personaId])) ?? item.lastFailedExecutionAt;
+            const lastFailedExecutionAt = failedAt && item.lastSucceededAt &&
+              Date.parse(item.lastSucceededAt)>=Date.parse(failedAt) ? undefined : failedAt;
+            const progress={launchIssue:item.executionProfileId?readiness.get(item.executionProfileId):undefined,waitingForUser:waiting.has(JSON.stringify([type.id,item.id,personaId])),
+              lastOutcome:item.lastOutcome,unfinishedCount:item.unfinishedCount};
+            const row = value.brief && view === 'instances'
+              ? {id:item.id,name:item.name,display:item.display,enabled:item.enabled,state:item.state,personaId,nextAt:item.nextAt,
+                lastAt:item.lastAt,lastFailedExecutionAt,needsReconciliation:item.needsReconciliation,suspendedByCharacter:item.suspendedByCharacter,
+                ...progress,settings:{mode:item.settings?.mode}}
+              : { ...item, ...progress, lastFailedExecutionAt };
             return personaId && !characterActive(this.store, personaId) ? {...row, state:'paused', nextAt:undefined, suspendedByCharacter:true} : row;
           });
           return view === 'instances' ? { id:type.id, items } : { ...type, items };
@@ -708,7 +720,7 @@ export class Application {
             roleFeature:plugin.characterConfigurable ? characterEnabled(this.store, conversation.personaId, plugin.id) : undefined,
             missing:'toolSetup' in plugin ? plugin.toolSetup.missing : [], tools:owned.map(tool => ({name:tool.name,granted:allowed(tool.permission) && direct.has(tool.name)})),
             taskAccess:Object.entries(plugin.agentTasks ?? {}).map(([type, access]) => ({type,
-              granted:plugin.enabled && autonomous && characterEnabled(this.store,conversation.personaId,plugin.id) && allowed(access.permission) && allowed('delegation.write') && role?.mainConversationId === conversation.id,
+              granted:plugin.enabled && autonomous && characterActive(this.store,conversation.personaId) && allowed(access.permission) && allowed('delegation.write') && role?.mainConversationId === conversation.id,
               fields:access.fields})) };
         }).filter(plugin => (!plugin.enabled || plugin.tools.length || plugin.roleFeature !== undefined || plugin.taskAccess.length) &&
           [plugin.id,plugin.name,...plugin.tools.map(tool=>tool.name)].some(text => text.toLowerCase().includes(query)));
@@ -721,7 +733,7 @@ export class Application {
           tools:server.tools.map(tool => ({name:tool.title,registered:registered.has(tool.permission),granted:allowed(tool.permission) && !this.registry.isCoordinator(caller)}))}))
           .filter(server => [server.id,server.name,...server.tools.map(tool=>tool.name)].some(name=>name.toLowerCase().includes(query)));
         return { plugins, external, lookups:this.coordinator.topics(caller), available:available?.filter(tool => tool.name.toLowerCase().includes(query)).map(tool=>tool.name),
-          channels:(await this.deliveries.catalog(conversation.id,signal)).map(({id,label,style})=>({id,label,style})) };
+          channels:(await this.deliveries.catalog(conversation.id,signal)).filter(t=>t.selectable!==false).map(({id,label,style})=>({id,label,style})) };
       }, true, true);
     op('automation.manage', '在当前伙伴下查看、创建、编辑、启停或执行已注册的自动化任务',
       z.object({ action: z.enum(['list', 'save', 'pause', 'resume', 'run', 'remove']), type: id.optional(),
@@ -735,7 +747,7 @@ export class Application {
           const permission = accessFor(type)?.permission ?? type.owner + '.write';
           return caller.permissions.has('*') || caller.permissions.has(permission);
         };
-        const types = catalog.types.filter(type => type.scope === 'character' && characterEnabled(this.store, caller.personaId, type.owner));
+        const types = catalog.types.filter(type => type.scope === 'character' && characterActive(this.store,caller.personaId));
         const autonomous = this.store.document<{ autonomous?: boolean }>('character-settings.delegation', caller.personaId)?.autonomous !== false;
         const belongs = (item: any) => (item.personaId ?? item.settings?.personaId) === caller.personaId;
         if (value.action === 'list') return { types: types.map(type => ({ ...type, canManage: autonomous && canManage(type), editableFields: accessFor(type)?.fields, editOnly: accessFor(type)?.editOnly, items: type.items.filter(belongs) })) };
@@ -851,7 +863,21 @@ export class Application {
         return this.automation.mutate(v.type, { action: 'run', id: v.id, requestId: v.requestId }, scopedSignal);
       },
     );
-    op('outputs.targets', '读取会话可选的输出位置', z.object({ conversationId: id.optional(), personaId: id.optional(), source:z.string().optional(), bubble:z.boolean().optional() }), 'conversation.read', async(v,_c,signal)=>{ const targets=await this.deliveries.catalog(v.conversationId ?? (v.personaId && this.store.document<{mainConversationId:string}>('characters',v.personaId)?.mainConversationId) ?? 'draft-'+v.personaId,signal,v.personaId); return {targets,defaults:defaultOutputTargets(targets, v.source ?? '', v.bubble)}; });
+    op('outputs.notify','向已绑定的指定目标投递通知',z.object({
+      requestId:id,personaId:id,targetId:z.string().min(1).max(200),revision:z.string().min(1).max(200),
+      text:z.string().trim().min(1).max(12000),title:z.string().trim().min(1).max(200).optional()
+    }).strict(),'automation.write',async(v,caller,signal)=>{
+      invariant(caller.kind==='cli'||caller.kind==='ui','permission_denied','请从本机发送通知。');
+      const conversationId=this.store.document<{mainConversationId:string}>('characters',v.personaId)?.mainConversationId;
+      invariant(conversationId&&characterActive(this.store,v.personaId),'character_disabled','请选择已启用的伙伴。');
+      const plan=await this.deliveries.plan(conversationId,'notice',[v.targetId],{},signal);
+      const target=plan.targets[0];
+      invariant(target?.ready&&target.revision===v.revision,'target_changed','接收方已改变或不可用，请刷新目标。');
+      const outputId='notice-'+v.requestId;
+      const deliveries=await this.deliveries.publish({id:outputId,conversationId,personaId:v.personaId,plan,text:v.text,title:v.title},signal);
+      return {outputId,deliveries:deliveries.map(d=>({id:d.id,state:d.state,targetId:d.targetId}))};
+    });
+    op('outputs.targets', '读取会话可选的输出位置', z.object({ conversationId: id.optional(), personaId: id.optional(), source:z.string().optional(), bubble:z.boolean().optional() }), 'conversation.read', async(v,_c,signal)=>{ const targets=await this.deliveries.catalog(v.conversationId ?? (v.personaId && this.store.document<{mainConversationId:string}>('characters',v.personaId)?.mainConversationId) ?? 'draft-'+v.personaId,signal,v.personaId); return {targets:targets.filter(t=>t.selectable!==false),existingOnly:targets.filter(t=>t.selectable===false).map(({id,label})=>({id,label})),defaults:defaultOutputTargets(targets, v.source ?? '', v.bubble)}; });
     op('outputs.list', '读取任务结果与各渠道投递回执', z.object({ personaId:id.optional(), taskType:id.optional(), taskId:id.optional() }), 'automation.read', async v=>{
       await this.deliveries.refreshQueued('avatar');
       return this.deliveries.recent(v).map(output=>({...output,deliveries:this.deliveries.rows(output.id)}));
@@ -904,6 +930,7 @@ export class Application {
           const last = this.store.historyPage(c.id, 1)[0];
           return {
             ...c,
+            busy: this.router.isBusy(c.id),
             binding: this.store.binding(c.id),
             lastActiveAt: last?.createdAt ?? c.createdAt,
             lastMessage: last
@@ -919,6 +946,10 @@ export class Application {
         characters: this.store.documents('characters'),
         characterActivities: Object.fromEntries(this.store.documents<any>('personas').map(p => [p.id, this.store.get('character.activity.' + p.id, { enabled: true, revision: 0 })])),
         groups: this.store.documents('groups'),
+        pendingDecisions:this.plugins.active.has('approvals')?
+          this.store.documents<{id:string;state:string;title:string;personaId?:string;expiresAt:string;createdAt:string}>('approvals')
+            .filter(r=>r.state==='unknown'||r.state==='pending'&&Date.parse(r.expiresAt)>Date.now())
+            .map(({id,title,personaId,state,expiresAt,createdAt})=>({id,title,personaId,state,expiresAt,createdAt})):[],
         pendingInteractions: this.store
           .conversations()
           .flatMap((c) => this.router.interactions.list(c.id)),
@@ -926,18 +957,8 @@ export class Application {
         workSessions: this.router.workSessions.list(),
         mailAccounts: this.store.documents<{ id: string; name: string }>('mail-accounts')
           .map(({ id, name }) => ({ id, name })),
-        mcpPermissions: this.store.get('mcp.permissions', [
-          'system.read',
-          'memory.read',
-          'knowledge.read',
-          'persona.read',
-          'observation.read',
-          'review.read',
-        ]),
-        mcpAvailablePermissions: [
-          ...new Set(this.registry.list(internal, true).filter((op) => !op.roleOnly).map((o) => o.permission)),
-        ],
-        mcpPermissionCatalog: (() => {
+        toolPolicy: readToolPolicy(this.store),
+        toolCatalog: (() => {
           const entries = new Map<string, { owners: Set<string>; tools: string[]; mainOnly?:boolean }>();
           for (const operation of this.registry.list(internal, true)) {
             const entry = entries.get(operation.permission) ?? {
@@ -981,14 +1002,44 @@ export class Application {
         this.store.set('network.models', value.settings);
         return value.settings;
       });
+    op('tools.explain','核对伙伴的应用工具范围',z.object({personaId:id}),'system.read',({personaId},caller)=>{
+      invariant(caller.kind==='ui','permission_denied','请在应用工具中查看。');
+      const role=this.store.document<{mainConversationId:string}>('characters',personaId);
+      invariant(role,'persona_missing','伙伴不存在。');
+      const conversationId=role.mainConversationId;
+      const principal={personaId,conversationId};
+      const permissions=echoToolPermissions(this.store,false,principal,this.plugins.characterPermissions());
+      const main={...principal,kind:'agent' as const,permissions};
+      const policy=this.store.document<{toolPermissions:string[];autonomous?:boolean;approvals?:'ask'|'deny'}>('character-settings.delegation',personaId);
+      const selected=workerSelection(this.store,this.store.document('characters',personaId),{...policy,approvals:policy?.approvals??'ask'});
+      const available=this.plugins.characterPermissions();
+      return {active:characterActive(this.store,personaId),granted:[...permissions],
+        direct:this.registry.list(main,true).map(op=>op.name),
+        queries:this.coordinator.topics(main),delegated:selected.defaults.filter(p=>available.has(p)),
+        delegation:!!policy && policy.autonomous!==false && permissions.has('delegation.write')};
+    });
+    op('tools.configure','调整应用工具',z.object({revision:z.number().int(),permission:id,mode:z.enum(['default','enabled','disabled'])}).strict(),'system.write',(value,caller)=>{
+      invariant(caller.kind==='ui','permission_denied','只能在本机设置中修改。');
+      const prev=readToolPolicy(this.store);
+      invariant(prev.revision===value.revision,'revision_conflict','工具设置已变化，请重新打开。');
+      invariant(value.mode==='default'||this.plugins.characterPermissions().has(value.permission),'unknown_tool','该工具未启用。');
+      const next={revision:prev.revision+1,enabled:prev.enabled.filter(x=>x!==value.permission),disabled:prev.disabled.filter(x=>x!==value.permission)};
+      if(value.mode==='enabled') next.enabled.push(value.permission);
+      if(value.mode==='disabled') next.disabled.push(value.permission);
+      this.store.set('tools.policy',next);
+      this.events.emit('settings.changed',{pluginId:'tools'});
+      return next;
+    });
     op('preferences.save', '保存外观与语言', preferencesSchema, 'system.write', (v) => {
       this.store.set('preferences', v);
       this.events.emit('preferences.changed', {});
       return v;
     });
     op('models.restoreBundled', '恢复内置文本索引模型', z.object({}), 'system.write', () => ensureBundledEmbedding(this));
-    op('connections.save', '保存推理连接', connectionSchema, 'system.write', async (v) => {
-      const saved = await this.router.inference.saveConnection(v);
+    op('connections.save', '保存推理连接', connectionSchema.extend({
+      launch:z.strictObject({revision:z.string().length(64),automatic:z.boolean()}).optional()
+    }), 'system.write', async ({launch,...v},caller) => {
+      const saved = launch ? await this.workerLaunches.connect(v,launch,caller) : await this.router.inference.saveConnection(v);
       this.events.emit('connections.changed', {});
       return saved;
     });
@@ -1003,6 +1054,7 @@ export class Application {
         const a = this.router.inference.adapter(c.adapterId);
         await this.router.backends.get(a.engine)?.releaseConnection?.(c.id);
       }
+      this.workerLaunches.revoke(v.id);
       this.store.remove('connections', v.id);
       this.events.emit('connections.changed', {});
       return { deleted: true };
@@ -1012,11 +1064,10 @@ export class Application {
       '读取连接提供的可选模型',
       z.object({ id, model: z.string().max(300).default(''), refresh: z.boolean().default(false) }),
       'system.read',
-      async (v) => {
-        return this.router.inference.discover(
-          this.router.inference.connectionProfile(v.id, v.model),
-          v.refresh,
-        );
+      async (v, caller, signal) => {
+        const profile=this.router.inference.connectionProfile(v.id,v.model);
+        if (v.refresh) await this.workerLaunches.probe(profile,caller);
+        return this.router.inference.discover(profile,v.refresh,signal);
       },
     );
     op(
@@ -1033,7 +1084,7 @@ export class Application {
         reasoningLevels: modelProfileSchema.shape.reasoningLevels,
       }),
       'system.read',
-      async (v) => {
+      async (v,caller,signal) => {
         const character =
           v.personaId &&
           this.store.document<{ mainConversationId?: string }>('characters', v.personaId);
@@ -1056,8 +1107,9 @@ export class Application {
         const declared = effectiveReasoning(actual);
         if (declared?.source === 'manual')
           return { model: actual.model, reasoning: declared, status: 'known' };
+        if(v.refresh)await this.workerLaunches.probe(actual,caller);
         try {
-          const models = await this.router.inference.discover(actual, v.refresh);
+          const models = await this.router.inference.discover(actual, v.refresh,signal);
           const selected = models.find((item) => item.id === profile.model);
           const reasoning = effectiveReasoning(actual, selected?.reasoning);
           return {
@@ -1112,6 +1164,11 @@ export class Application {
     };
     op('profiles.testGeneration', '测试当前模型配置的对话、工具与图像能力',
       z.object({ id }), 'system.read', (v, _caller, signal) => testSavedGeneration(v.id, signal), false);
+    op('profiles.probe','用示例数据检查当前用途', z.object({id,mode:z.enum(['text','image'])}), 'system.read',
+      (v,_caller,signal)=>{const profile=this.router.profile(v.id);
+        invariant(this.router.inference.adapter(profile.adapterId!).family==='api','unsupported','该模型由插件提供检查。');
+        return this.api.checkGeneration(profile,signal,v.mode);
+      });
     op('connections.test', '测试服务是否可用', z.object({ id, generation: z.boolean().default(false) }), 'system.read', async (v, _caller, signal) => {
       const connection = this.router.inference.connections().find((item) => item.id === v.id);
       invariant(connection, 'missing_connection', '连接不存在。');
@@ -1127,6 +1184,7 @@ export class Application {
       }
       const profile = configured[0] ? this.router.profile(configured[0].id) : this.router.inference.connectionProfile(v.id);
       const backend = this.router.backends.get(adapter.engine);
+      await this.workerLaunches.probe(profile,_caller);
       if (backend?.checkConnection) return backend.checkConnection(profile);
       if (this.capabilities.list('core.inference.check-connection@1').some(p => p.id === adapter.id && p.state === 'active'))
         return this.capabilities.invoke(this.router.inference.owner, 'core.inference.check-connection@1', adapter.id, { connection }, signal);
@@ -1155,25 +1213,39 @@ export class Application {
         defaults: this.inferenceDefaults(),
       };
     });
-    op('inference.references', '读取模型的配置引用', z.object({ id }), 'system.read', async (v, caller, signal) => {
-      const refs = this.router.inference.references(v.id);
-      if (caller.kind === 'mcp' || !this.registry.allowed(caller, 'automation.read')) return refs;
-      const roles = this.inferenceDefaults();
-      const catalog = await this.automation.catalog(signal);
-      for (const type of catalog.types) for (const item of type.items) {
-        const settings = item.settings ?? {};
-        const owner = item.personaId ?? String(settings.personaId ?? '');
-        const role = roles[owner];
-        if (!role) continue;
-        const fields = modelFieldsForTask(type.fields, settings);
-        const policy = fields.some(f => f.kind === 'execution') ? characterSettings(this.store, owner, 'delegation', {}) : undefined;
-        if (fields.some(f => configuredTaskModel(f, settings, role.main, role.routes, policy).profileId === v.id)) {
-          const name = this.store.document<{ name: string }>('personas', owner)?.name;
-          refs.push({ id: type.id + ':' + item.id, kind: 'task', label: [name, item.name].filter(Boolean).join(' · ') });
+    registerModelResources(this,()=>this.inferenceDefaults());
+    op('models.setDefault','设置应用默认对话模型',z.object({profileId:id,expected:z.string()}),'system.write',async (v,_caller,signal)=>{
+      const roles=this.store.documents<any>('characters').filter(c=>c.followDefault);
+      const catalog=roles.length ? await this.automation.catalog(signal) : {types:[],unavailable:[]};
+      invariant(!catalog.unavailable.length,'tasks_unavailable','部分任务不可用，请稍后重试。');
+      const types=catalog.types;
+      const routes=this.store.get<Record<string,string>>('routes',{});
+      invariant((routes[inferenceTasks.chat]??'')===v.expected,'revision_conflict','默认模型已变化，请刷新。');
+      const target=this.router.inference.models().find(m=>m.id===v.profileId);
+      invariant(target&&this.router.inference.eligibility(target).conversation,'model','请选择可用的对话模型。');
+      const active=this.store.documents<any>('characters').filter(c=>c.followDefault);
+      invariant(roles.length===active.length,'revision_conflict','伙伴配置已变化，请刷新。');
+      const changes=active.map(role=>{
+        const cid=role.mainConversationId,binding=this.store.binding(cid);
+        invariant(role.state==='ready'&&binding?.state==='active'&&!this.router.isBusy(cid)&&!this.store.unresolved(cid).length,'character_busy','请等跟随默认模型的伙伴空闲后再切换。');
+        for(const type of types)for(const item of type.items){
+          const settings=item.settings;
+          if(!settings?.enabled||!(settings.personaId===role.id||settings.conversationId===cid||role.taskIds.some((task:any)=>task.id===item.id&&task.type===type.id)))continue;
+          for(const f of type.fields??[])if(f.modelFallback==='main'&&f.inferenceTask&&!settings[f.key])this.router.requireTaskModel(f.inferenceTask,v.profileId);
         }
-      }
-      return refs;
-    }, false);
+        return {role,binding};
+      });
+      this.store.transaction(()=>{
+        this.store.set('routes',{...routes,[inferenceTasks.chat]:v.profileId});
+        for(const {role,binding} of changes){
+          this.store.saveBinding({conversationId:binding.conversationId,state:'active',profileId:v.profileId,epoch:binding.epoch+1});
+          this.store.put('characters',role.id,{...role,revision:role.revision+1});
+        }
+      });
+      this.events.emit('routes.changed',{});
+      for(const {role} of changes)this.events.emit('binding.changed',{conversationId:role.mainConversationId,profileId:v.profileId});
+      return {updated:changes.length};
+    });
     op('profiles.save', '保存模型配置', modelProfileSchema, 'system.write', async (v) => {
       const previous = this.router.inference.models().find((model) => model.id === v.id);
       const connection = this.router.inference
@@ -1188,31 +1260,6 @@ export class Application {
       const saved = await this.router.inference.saveModel(v);
       this.events.emit('models.changed', {});
       return saved;
-    });
-    op('profiles.delete', '删除未绑定的推理后端', z.object({ id }), 'system.write', (v) => {
-      invariant(
-        !this.store.conversations().some((c) => this.store.binding(c.id)?.profileId === v.id),
-        'backend_bound',
-        '请先切换使用此后端的会话。',
-      );
-      invariant(
-        !this.store.unresolved().some((r) => r.profileId === v.id),
-        'backend_busy',
-        '模型仍有未核对的运行',
-      );
-      invariant(
-        !this.router.inference.references(v.id).length,
-        'model_referenced',
-        '此模型仍被伙伴或任务使用，请先更换这些配置中的模型。',
-      );
-      this.store.remove('profiles', v.id);
-      this.store.remove('model-generation-tests', v.id);
-      const routes = this.store.get<Record<string, string>>('routes', {});
-      for (const [task, model] of Object.entries(routes)) if (model === v.id) delete routes[task];
-      this.store.set('routes', routes);
-      this.events.emit('models.changed', {});
-      this.events.emit('routes.changed', {});
-      return { deleted: true };
     });
     op(
       'connections.authenticate',
@@ -1385,18 +1432,12 @@ export class Application {
       'system.write',
       (v) => {
         const schema = this.plugins.plugins.get(v.pluginId)?.config?.schema;
-        const parsed =
-          v.pluginId === 'mcp'
-            ? z.object({ permissions: z.array(z.string()).max(100) }).parse(v.value)
-            : schema
+        const parsed = schema
               ? schema.parse(v.value)
               : this.extensions.settings(v.pluginId, v.value);
         if (v.pluginId === 'review')
           new Intl.DateTimeFormat('en', { timeZone: (parsed as any).timezone });
-        this.store.set(
-          v.pluginId === 'mcp' ? 'mcp.permissions' : v.pluginId + '.config',
-          v.pluginId === 'mcp' ? (parsed as any).permissions : parsed,
-        );
+        this.store.set(v.pluginId + '.config', parsed);
         this.events.emit('settings.changed', { pluginId: v.pluginId });
         return parsed;
       },
@@ -1503,36 +1544,6 @@ export class Application {
               principal: { conversationId: v.id, personaId: conversation.personaId },
             })) ?? [],
         };
-      },
-    );
-    op(
-      'conversations.tools',
-      '检查会话的 Echo MCP 工具',
-      z.object({ id }),
-      'conversation.read',
-      (v, caller) => {
-        invariant(
-          caller.kind === 'ui' && this.store.conversation(v.id),
-          'missing_conversation',
-          v.id,
-        );
-        const binding = this.store.binding(v.id);
-        const profile = binding
-          ? this.router.profile(binding.profileId)
-          : this.router.route(inferenceTasks.chat);
-        invariant(
-          profile.kind === 'codex',
-          'tool_catalog_unavailable',
-          '此接入器没有可读的宿主工具清单。',
-        );
-        return (this.router.backends.get('codex') as CodexBackend).availableEchoTools(
-          profile,
-          binding?.sessionId,
-          {
-            conversationId: v.id,
-            personaId: this.store.conversation(v.id)!.personaId,
-          },
-        );
       },
     );
     op(
@@ -1811,12 +1822,6 @@ export class Application {
         ]),
     );
   }
-  bindHarnessMcp(
-    bridge: HarnessMcpProvider | undefined,
-  ) {
-    this.harnessMcp = bridge;
-    (this.router.backends.get('dsh') as DshBackend | undefined)?.setEchoMcp?.(bridge);
-  }
   private conversationReferences(conversationId: string) {
     const references=this.plugins.list().flatMap((module) => {
       const bundled = this.plugins.plugins.get(module.id)?.references?.(conversationId) ?? [];
@@ -1860,7 +1865,7 @@ export class Application {
         const source = (field.outputSourceField && field.outputSources?.[String(settings[field.outputSourceField])]) || field.outputSource || 'notification';
         try {
           const available = await this.deliveries.catalog(conversationId, signal, undefined, { requireComplete: true });
-          const ids = new Set([...defaultOutputTargets(available, source, field.legacyBubble ?? Boolean(settings.bubble)),
+          const ids = new Set([...migratedOutputTargets(available, source, field.legacyBubble ?? Boolean(settings.bubble)),
             ...this.channels.legacyRecipients(conversationId, [source])]);
           const targets = [...available.map(t => t.id).filter(id => ids.delete(id)), ...ids];
           await this.automation.mutate(type.id, type.supportsPatch

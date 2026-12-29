@@ -18,6 +18,7 @@ const field = z.object({
   key: id,
   label: z.string(),
   advanced: z.boolean().optional(),
+  group: z.string().trim().min(1).max(60).optional(),
   kind: z.enum([
     'text',
     'datetime',
@@ -72,8 +73,19 @@ const item = z.object({
   enabled: z.boolean(),
   state: z.enum(['running', 'paused', 'waiting', 'failed', 'completed', 'unavailable']),
   subject: z.string().optional(),
+  // Only generated names are localizable. User titles and provider settings stay intact.
+  display: z.object({label:z.string(),detail:z.string().optional()}).optional(),
   suspendedByCharacter: z.boolean().optional(),
   lastFailedExecutionAt: z.string().optional(),
+  // A domain can finish successfully after a failed intermediate worker step.
+  lastSucceededAt: z.string().optional(),
+  lastOutcome: z.enum(['completed','failed','cancelled','unknown','skipped']).optional(),
+  unfinishedCount: z.number().int().nonnegative().optional(),
+  waitingForUser: z.boolean().optional(),
+  // Plugins declare their resolved execution choice; the host owns local readiness.
+  executionProfileId: id.optional(),
+  launchIssue: z.enum(['unconfigured','manual','changed','missing']).optional(),
+  needsReconciliation: z.boolean().optional(),
   personaId: id.optional(),
   nextAt: z.number().optional(),
   lastAt: z.string().optional(),
@@ -83,6 +95,7 @@ const item = z.object({
 });
 const descriptor = z.object({
   scope: z.enum(['workspace', 'character']).default('workspace'),
+  goalField: id.optional(),
   instanceKey: z.literal('personaId').optional(),
   fields: z.array(field).max(400).default([]),
   defaults: value.default({}),

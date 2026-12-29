@@ -1846,8 +1846,6 @@ API 凭据已保存	API credential saved
 续跑模型	Resume model
 沿用任务模型	Use the task model
 
-Codex Worker	Codex Worker
-DeepSeek Harness Worker	DeepSeek Harness Worker
 将项目任务委派给独立的 Codex 会话；主会话继续由 Pi 调度。	Delegate project tasks to a dedicated Codex session while Pi manages the main conversation.
 将项目任务委派给独立的 DeepSeek Harness 会话；主会话继续由 Pi 调度。	Delegate project tasks to a dedicated DeepSeek Harness session while Pi manages the main conversation.
 主会话模型	Main conversation model
@@ -2975,3 +2973,97 @@ Delegate to a trusted, separately installed ACP agent over standard input and ou
 修改路径后，子任务的目录授权随之更新。	Changing this path updates the worker grant.
 默认目录只读。移除授权会保留目录和文件。	The default folder is read-only. Revoking access leaves files in place.
 按发件人或标题查最近十封邮件	Find up to ten recent messages by sender or subject
+修改共享模型？	Change this shared model?
+以下位置会同时受到影响	This change also affects
+本地 模型 凭据 资源 占用	Local model credentials resources usage
+未通过伙伴工具调用测试。	The model did not complete the tool call test.
+测试通过	Test passed
+连接其他模型	Connect another model
+模型详情	Model details
+截图接收方	Screenshot destination
+所选模型当前不可用，请重新选择。	The selected model is unavailable. Choose another model.
+测试只发送示例图，不采集屏幕，可能产生费用。	The test sends a sample image without capturing the screen. Charges may apply.
+测试使用示例内容，可能产生模型费用。	Tests use sample content. Provider charges may apply.
+测试模型	Test model
+放弃本次模型编辑？	Discard model changes?
+仅关闭此窗口，外层的编辑内容会保留。	Other edits will remain in your draft.
+放弃修改	Discard changes
+资源总览	Resources
+模型选择	Model selection
+使用的模型	Models in use
+模型选择已保存	Model selection saved
+保存模型选择	Save model selection
+已有连接	Existing connections
+复用已有连接和凭据	Use saved connection and credentials
+语音模型文件	Speech model file
+将直接使用已有模型	Use the existing model
+支持图片输入	Enable image input
+思考格式	Reasoning format
+不发送	Omit parameter
+向量维度	Embedding dimensions
+下载本地聊天模型	Download a local chat model
+测试并使用	Test and use
+功能设置	Feature settings
+更新共享凭据	Update shared credentials
+此连接下的所有模型将使用新密钥。	All models on this connection will use the new key.
+凭据由环境变量提供	Credentials from environment
+确认更新密钥	Confirm key change
+只移除未使用的配置，保留本地文件。	Remove the unused configuration and keep local files.
+在伙伴、任务或插件中选择模型。这里可以核对用途、更新共享密钥和清理空闲资源。	Choose models in companion, task or plugin settings. Review usage, update shared keys and release idle resources here.
+搜索模型、服务或使用位置	Search models, services or uses
+仅看未使用	Unused only
+已保存凭据	Credentials saved
+未保存凭据	No stored credentials
+更新密钥	Update key
+尚未使用此连接	No models on this connection
+引用状态未知	Usage unknown
+正在读取…	Loading…
+未使用	Unused
+查看全部	Show all
+没有匹配的资源。	No matching resources.
+转录与检索模型	Transcription and search models
+本地权重文件	Local model weights
+子任务上下文	Worker context
+连接后请勾选允许此伙伴使用的模型。	After connecting, select the models this companion may use.
+选择服务	Choose a service
+
+Codex 工作端	Codex worker
+通过 ACP 连接 Codex，在独立会话中执行任务。	Connect to Codex via ACP to run tasks in a dedicated session.
+DeepSeek 工作端	DeepSeek worker
+通过 ACP 连接 DeepSeek Harness（DSH），在独立会话中执行任务。	Connect to DeepSeek Harness (DSH) via ACP to run tasks in a dedicated session.
+自定义工作端	Custom worker
+通过 ACP 连接本机已安装的其他可信工作端。	Connect to a trusted ACP program installed on this device.
+回答问题	Answer questions
+查看并决定	Review and decide
+核对结果	Check outcome
+查看请求	View request
+请在卡片中操作，聊天回复不会提交决定。	Use this card to respond. Chat messages cannot submit your decision.
+这次执行已停止，无需批准。仍需处理时，可以补充说明后用原设置继续，或请伙伴重新安排。	This attempt stopped. No approval is needed. To try again, add instructions and continue with the same settings, or ask your companion to make a new plan.
+用原设置继续	Continue with the same settings
+等待回答	Awaiting your answer
+打开模型设置	Open model settings
+伙伴已安排返工	Companion requested a revision
+无法连接模型服务	Could not reach the model service
+检查网络或代理，恢复后再继续。	Check the network or proxy. Continue when the connection is back.
+模型服务没有及时响应	The model service timed out
+先核对已完成的部分，再决定是否继续。	Check what has already been done before continuing.
+服务暂时限制了请求频率	The service has rate-limited requests
+稍后再继续。	Continue later.
+模型服务暂时不可用	The model service is temporarily unavailable
+等服务恢复后再继续。	Continue when the service is back.
+模型服务额度不足	Insufficient model service credits
+检查服务额度，或改用已配置的其他模型。	Check your credits or choose another configured model.
+模型服务拒绝了访问	Model service access denied
+检查模型连接的登录状态或密钥。	Check the sign-in or key for the model connection.
+模型不支持当前的推理设置	Unsupported reasoning settings
+检查任务和模型设置，选择支持的档位。	Check the task and model settings and select a supported level.
+任务所需的访问范围不可用	Required access is unavailable
+核对工作目录和已有权限。	Check the working directory and current permissions.
+本次处理超出模型限制	This request exceeded a model limit
+缩小单次处理范围，或调整模型设置。	Reduce the scope or adjust the model settings.
+任务还有未完成的步骤	Some steps remain unfinished
+先查看已保存的进度。	Review the saved progress first.
+模型无法接续工具结果	The model could not continue from tool results
+检查模型接口设置，先核对已执行的操作。	Review completed actions and check the model protocol.
+任务未能完成	Task did not finish
+查看运行记录，核对已完成的部分。	Check the run history to see what was completed.

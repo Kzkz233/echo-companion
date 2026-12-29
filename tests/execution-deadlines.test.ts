@@ -4,11 +4,11 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { PiBackend } from '../packages/backends/pi.ts';
-import { CodexBackend } from '../packages/backends/codex.ts';
-import { DshBackend } from '../packages/backends/dsh.ts';
+import { AcpBackend } from '../packages/backends/acp.ts';
+import { conversationPermissions } from '../packages/contracts/interaction.ts';
 import { profileSchema } from '../packages/contracts/index.ts';
 import { Registry } from '../packages/kernel/registry.ts';
-import { setup, fakeDshPolicyAck } from './helpers.ts';
+import { setup } from './helpers.ts';
 
 for (const kind of ['pi', 'codex', 'dsh'] as const)
   test(`${kind} honors the caller deadline beyond thirty minutes while progress continues`, async (t) => {
@@ -98,40 +98,32 @@ for (const kind of ['pi', 'codex', 'dsh'] as const)
       return;
     }
     const script = join(app.runtime, 'fake-host.mjs');
-    const host =
-      kind === 'codex'
-        ? `import readline from 'node:readline';const send=v=>console.log(JSON.stringify(v));
-for await(const line of readline.createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;
-send({id:m.id,result:m.method==='thread/start'?{thread:{id:'native'}}:m.method==='turn/start'?{turn:{id:'turn'}}:{}});
-if(m.method==='turn/start'){for(const delay of [50,150,650,1150])setTimeout(()=>send({method:'item/agentMessage/delta',params:{threadId:'native',turnId:'turn',delta:'Progress '}}),delay);
-setTimeout(()=>send({method:'turn/completed',params:{threadId:'native',turn:{id:'turn',status:'completed'}}}),1500);}}`
-        : `${fakeDshPolicyAck}import readline from 'node:readline';const send=v=>console.log(JSON.stringify(v));let session;
-for await(const line of readline.createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;
-if(m.method==='session/query')session=m.params.sessionId;
-if(m.method==='session/wait'){for(const delay of [50,150,650,1150])setTimeout(()=>send({method:'session.event',params:{sessionId:session,event:{type:'assistant/message',data:{message:{content:[{type:'text',text:'Progress'}]}}}}}),delay);
-setTimeout(()=>send({id:m.id,result:{}}),1500);continue;}
-send({id:m.id,result:m.method==='initialize'?{serverInfo:{name:'deepseek-harness-sdk-runtime'}}:m.method==='session/query'?{kind:'prompt',messageId:'input'}:{}});if(m.method==='shutdown')break;}`;
-    await writeFile(script, host);
-    const backend =
-      kind === 'codex'
-        ? new CodexBackend(app.runtime, app.store)
-        : new DshBackend(app.runtime, app.store, async () => undefined);
+    await writeFile(script,`import readline from 'node:readline';const send=v=>console.log(JSON.stringify(v));
+for await (const line of readline.createInterface({input:process.stdin})) {
+ const {method,id}=JSON.parse(line);
+ if(method==='initialize')send({id,result:{protocolVersion:1}});
+ if(method==='session/new')send({id,result:{sessionId:'host'}});
+ if(method==='session/prompt'){
+ for (const delay of [50,150,650,1150])setTimeout(()=>send({method:'session/update',params:{sessionId:'host',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Progress '}}}}),delay);
+ setTimeout(()=>send({id,result:{stopReason:'end_turn'}}),1500);}
+}`);
+    const backend=new AcpBackend(app.runtime,{kind,launch:async()=>({command:process.execPath,args:[script]})});
     app.router.backends.set(kind, backend);
     t.after(() => backend.close());
     const profile = profileSchema.parse({
       id: kind,
       name: 'Fixture',
       kind,
-      model: 'synthetic',
+      model: 'default',
       command: process.execPath,
       args: [script],
       timeoutMs: 1000,
       provider: 'deepseek-official',
     });
-    const sessionId = await backend.createSession(profile, [], lifetime.signal);
+    const shared={principal:{conversationId:'c',personaId:'p'},permissions:conversationPermissions.parse({})};
     const result = await backend.generate({
       profile,
-      sessionId,
+      ...shared,
       requestId: 'long',
       onDelta: progress,
       onItem: progress,
@@ -143,7 +135,7 @@ send({id:m.id,result:m.method==='initialize'?{serverInfo:{name:'deepseek-harness
     await assert.rejects(
       backend.generate({
         profile,
-        sessionId,
+        ...shared,
         requestId: 'cancel',
         messages: [{ role: 'user', text: 'Cancel fixture' }],
         signal: cancelled.signal,

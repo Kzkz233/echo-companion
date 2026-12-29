@@ -34,6 +34,8 @@ try {
   await page.locator('.role-editor-nav').getByRole('button',{name:'自动化任务',exact:true}).click();
   const task = page.locator('.task-tabs').getByRole('button',{name:/Fixture review/});
   if (await task.getAttribute('aria-expanded') !== 'true') await task.click();
+  await page.locator('summary>b').filter({hasText:'任务内容'}).click();
+  await page.locator('summary>b').filter({hasText:'触发时间'}).click();
   const scope=page.getByLabel('会话材料范围',{exact:true});
   await scope.waitFor();
   const time = page.getByLabel('每日执行时间',{exact:true});
@@ -45,13 +47,8 @@ try {
   assert.equal(await time.count(),0);
   await mode.selectOption('both');
   assert.equal(await time.inputValue(),'00:09');
-  const advanced = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: '高级任务设置' }) }).last();
-  const toggle = advanced.locator(':scope > summary');
-  assert.equal(await advanced.getAttribute('open'), null);
-  await toggle.click();
-  assert(await advanced.locator('select').first().isVisible());
   assert.equal(await page.getByLabel('时区',{exact:true}).inputValue(),'app');
-  await toggle.click();
+  await page.locator('summary>b').filter({hasText:'触发时间'}).click();
   assert(await scope.isVisible());
   assert.deepEqual(await scope.locator('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value)),['main','selected']);
   assert.equal(await scope.inputValue(),'selected');
@@ -62,7 +59,8 @@ try {
   const before=app.store.get('review.tasks',[]);
   await page.reload(); // Discard an unsaved form change; stored selection must stay unchanged.
   assert.deepEqual(app.store.get('review.tasks',[]),before);
-  await page.getByRole('tab',{name:'后台工作会话',exact:true}).click();
+  await page.locator('#role-automation').click();
+  await page.getByRole('button',{name:'后台工作会话',exact:true}).click();
   await page.getByRole('button',{name:'会话状态与上下文',exact:true}).click();
   const inspector=page.locator('.conversation-inspector');
   await inspector.waitFor({state:'visible'});

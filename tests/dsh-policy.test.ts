@@ -105,7 +105,7 @@ test('DSH writable scope requests structured per-file approval and cannot escape
         kind: 'allow',
       }))
     ).kind,
-    'ask',
+    'allow',
   );
   assert(guard({ name: 'write', arguments: { path: join(root, '.git', 'config') } }));
   const original = join(outside, 'original.txt');

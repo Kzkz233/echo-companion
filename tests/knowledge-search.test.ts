@@ -87,7 +87,7 @@ test('weighted multi-query search respects the selected library and exact folder
 
 test('Harness knowledge search uses application policy and does not expose ranking controls', async (t) => {
   const app = await setup(t),
-    caller = { kind: 'mcp' as const, permissions: new Set(['knowledge.read']) },
+    caller = { kind: 'agent' as const, permissions: new Set(['knowledge.read']) },
     search = app.registry.list(caller, true).find((operation) => operation.name === 'knowledge.search'),
     advanced = app.registry.list(caller, true).find((operation) => operation.name === 'knowledge.searchAdvanced');
   assert(search);
@@ -99,7 +99,7 @@ test('Harness knowledge search uses application policy and does not expose ranki
 
 test('a search hit can be read directly at its document offset without changing access scope', async (t) => {
   const app = await setup(t);
-  const caller = { kind: 'mcp' as const, personaId: 'companion', permissions: new Set(['knowledge.read']) };
+  const caller = { kind: 'agent' as const, personaId: 'companion', permissions: new Set(['knowledge.read']) };
   const text = 'filler '.repeat(300) + 'heliopause ' + 'end '.repeat(200);
   const document = await app.knowledge.save('local', 'Fixture', text);
   const hits = await app.registry.call('knowledge.search', { query: 'heliopause' }, caller);

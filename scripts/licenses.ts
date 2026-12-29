@@ -63,6 +63,10 @@ async function record(
       if ((await stat(join(destination, 'UPSTREAM_LICENSE'))).isFile()) copied++;
     } catch {}
   }
+  if (!copied && name.startsWith('@earendil-works/') && version === '1.12.0' && license === 'MIT') {
+    await cp(join(root,'resources/pi-durable/LICENSE'),join(destination,'UPSTREAM_LICENSE'));
+    copied++;
+  }
   if (!copied && name === 'guid-typescript') {
     // The npm publisher declares ISC but omits a license file. Keep its declared author and full standard grant.
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
@@ -197,10 +201,10 @@ for (const manifest of ['native/Cargo.toml', 'apps/desktop/Cargo.toml']) {
         pkg.repository ?? undefined,
       );
 }
+await cp(join(root,'resources/pi-durable/LICENSE'),join(output,'PI_DURABLE_LICENSE'));
 const supplemental = join(output, 'native-libraries');
 await mkdir(supplemental, { recursive: true });
 for (const [file, url] of Object.entries({
-  PI_LICENSE: 'https://raw.githubusercontent.com/earendil-works/pi/v1.5.0/LICENSE',
   'SHARP_LIBVIPS_THIRD_PARTY_NOTICES.md':
     'https://raw.githubusercontent.com/lovell/sharp-libvips/v1.3.4/THIRD-PARTY-NOTICES.md',
   'LGPL-3.0.txt': 'https://raw.githubusercontent.com/gcc-mirror/gcc/master/COPYING3.LIB',
@@ -213,15 +217,25 @@ for (const [file, url] of Object.entries({
   try {
     text = await readUpstreamText(url);
   } catch (error) {
-    // These copies were verified for the ONNX 1.30.0 desktop distribution.
+    // Accept a verified local copy only for this exact dependency build.
     const digests: Record<string, string> = {
+      'SHARP_LIBVIPS_THIRD_PARTY_NOTICES.md': '6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe',
+      'LGPL-3.0.txt': 'a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c',
+      'GPL-3.0.txt': '8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903',
       ONNX_LICENSE: '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c',
       'ONNX_THIRD_PARTY_NOTICES.txt': 'd8696258afcf9df7827a5e01d6b6d55ee9b461b4e82020f5f48242deb9cc2270',
     };
     const cached = await readFile(join(root, 'dist/verified-license-inputs', file)).catch(() => null);
     if (!cached || createHash('sha256').update(cached).digest('hex') !== digests[file]) throw error;
-    const manifest = JSON.parse(await readFile(join(root, 'dist/runtime/node_modules/onnxruntime-node/package.json'), 'utf8'));
-    if (manifest.version !== '1.30.0') throw error;
+    const modulesRoot = join(root, 'dist/runtime/node_modules');
+    if (file.startsWith('ONNX_')) {
+      const manifest = join(modulesRoot, 'onnxruntime-node', 'package.json');
+      if (JSON.parse(await readFile(manifest, 'utf8')).version !== '1.30.0') throw error;
+    } else {
+      const versions = await readFile(join(modulesRoot, '@img/sharp-win32-x64/versions.json'));
+      if (createHash('sha256').update(versions).digest('hex') !==
+          'e2611d5d854815a8b33c8a3d2ec649511a9596ccf16844e8eae7cf81e79881c4') throw error;
+    }
     text = cached.toString('utf8');
   }
   await writeFile(join(supplemental, file), text);

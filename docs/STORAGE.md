@@ -43,3 +43,5 @@ Files owns library/container mechanics, immutable original objects and attachmen
 Archive status is entry metadata and excludes that entry from ordinary search. Permanent entry deletion is allowed only after archiving and requires explicit UI confirmation; its original objects remain. Revision restoration creates a new revision rather than overwriting history. Source rebinding verifies the same original hash and does not silently attach a different file.
 
 Import jobs capture immutable source bytes before parsing. Only one ordinary parser job runs at once; shutdown pauses unfinished work and explicit resume uses captured bytes. No parser worker remains resident while idle.
+
+Packed backups contain data.zip and manifest.json. Keep both together. Restore using their parent directory. Backup verification checks every recorded payload before publishing a snapshot. Failed runs leave the previous completed backup intact.

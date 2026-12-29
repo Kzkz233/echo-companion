@@ -10,6 +10,8 @@ export const modelProfileSchema = z
     id,
     name: z.string().min(1).max(100),
     connectionId: id,
+    // Creation context is stable. Later routing changes add references, not a new home.
+    catalogOwner: id.optional(),
     model: z.string().default(''),
     generation: z
       .object({
@@ -69,6 +71,9 @@ export const adapterSchema = z.object({
   family: z.enum(['api', 'harness', 'local-runtime']),
   workerOnly: z.boolean().default(false),
   interactiveOnly: z.boolean().optional(),
+  sessionTools: z.boolean().optional(),
+  launchPresets:z.array(z.object({name:z.string(),command:z.string(),args:z.array(z.string())})).optional(),
+  defaultModel: z.string().optional(),
   sessionBackend: z.boolean().default(false),
   connectionSchema: z.record(z.string(), z.unknown()),
   modelSchema: z.record(z.string(), z.unknown()),
@@ -86,6 +91,8 @@ export const adapterSchema = z.object({
   prepareModelProvider: id.optional(),
   modelCatalogProvider: id.optional(),
   modelCatalogScope: z.enum(['connection', 'model']).optional(),
+  // Opening settings or preparing a task must not start a user-supplied program.
+  modelCatalogManual: z.boolean().optional(),
   modelIdentityField: z.string().optional(),
   embeddingIdentityFields: z.array(z.string()).optional(),
   presets: z
@@ -108,9 +115,11 @@ export const taskSchema = z.object({
   operation: z.enum(['generate', 'embed', 'rerank', 'transcribe']),
   scope: z.enum(['character', 'shared']),
   settingsOwner: id.optional(),
+  settingsSurface: id.optional(),
   visibleWhen: z.object({ key: id, value: z.string(), negate: z.boolean().optional() }).optional(),
   inlineSetup: z.boolean().optional(),
   execution: z.enum(['inference','session']).optional(),
+  requiresAppTools: z.boolean().optional(),
   inputs: z.array(modality).min(1),
   description: z.string().default(''),
 });

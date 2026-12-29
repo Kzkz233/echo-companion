@@ -188,3 +188,63 @@ test('failed visual inference is visible on the task without any parent handoff,
   assert.equal((await taskRow()).lastFailedExecutionAt,undefined);
   assert.equal((await history(main.personaId)).failures[0].id,page.failures[0].id);
 });
+
+test('a separate text-only observer keeps its own compactable conversation and cannot see the raw image or use tools',async t=>{
+  const {app,main,fake,task,frame}=await fixture(t);
+  const config=observationConfigSchema.parse({...app.observations.config('screen'),analysisEnabled:true,
+    analysisProfileId:'test',compaction:{triggerTokens:8192,keepRecentPercent:12}});
+  app.observations.configure(config);
+  task.start();task.stats.allowed=true;task.lastSample={at:Date.now()};
+  const analyses:string[]=[];
+  let n=0;
+  fake.responder=async req=>{
+    if (req.messages.some(m=>m.images?.length)){
+      assert.equal(req.toolPolicy,'none');
+      assert(!JSON.stringify(req.messages).includes('evidence1'));
+      return {text:JSON.stringify({summary:'evidence'+(++n),attention:'detail'})}
+    }
+    if(req.principal?.conversationId===main.id)return submitFixtureReplies(req,'done');
+    assert.equal(req.permissions?.pi.tools,'none');
+    assert.equal(req.permissions?.pi.echoTools,'none');
+    assert.equal(req.compaction?.triggerTokens,8192);
+    const input=JSON.stringify(req.messages);
+    assert(!input.includes('image/jpeg'));
+    analyses.push(input);
+    return {text:'analysis-result-'+analyses.length};
+  };
+  for(let i=1;i<=2;i++){
+    app.store.set('observation.task.screen.lastReportAt',0);
+    app.store.set('observation.roleCooldown.'+main.personaId,0);
+    await new Promise(resolve=>setTimeout(resolve,4));
+    await app.observations.process([frame()],undefined,'screen');
+    await until(()=>!task.pendingInteraction);
+    assert.equal(task.status().analysisIssue,'');
+    assert.equal(analyses.length,i);
+    assert(app.store.allMessages(main.id).some(m=>m.text.includes('analysis-result-'+i)));
+  }
+  assert(analyses[1].includes('analysis-result-1'));
+  const threads=app.router.workSessions.list(main.personaId).filter(w=>w.origin.id==='screen');
+  assert.deepEqual(threads.map(w=>w.execution).sort(),['agent','inference']);
+  assert(!JSON.stringify(app.store.allMessages(threads.find(w=>w.execution==='agent')!.conversationId)).includes('data:image'));
+});
+
+test('successful whitelist probes clear transient probe errors but not inference failures',async t=>{
+  const {app,task,fake,frame}=await fixture(t,false);
+  let offline=true;
+  t.mock.method(app.observations,'sample',async (work:any)=>work({call:async()=>{
+    if(offline)throw Error('fixture probe failure');
+    return {allowed:false,reason:'no matching window'};
+  }}));
+  const tick=()=>task.tick(Date.now()+10000);
+  await tick();
+  assert.match(task.status().lastError,/fixture probe/);
+  offline=false;
+  await tick();
+  assert.equal(task.status().lastError,'');
+  assert.equal(task.status().failures,1);
+  assert.equal(task.status().allowed,false);
+  fake.responder=async()=>{throw Error('vision error')};
+  await app.observations.process([frame()],undefined,'screen');
+  await tick();
+  assert.match(task.status().lastError,/vision error/);
+});

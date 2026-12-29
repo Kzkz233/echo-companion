@@ -32,6 +32,20 @@ export function WindowControls({ guarded = true }: { guarded?: boolean }) {
         send?.();
       });
     };
+    // The native Snap child HWND sits above the WebView, including its top layer.
+    // Keep it detached until the last modal (including nested confirmations) leaves.
+    const blocked=()=>!!document.querySelector('dialog:modal');
+    let covered=blocked();
+    const layers=new MutationObserver(records=>{
+      if(!covered&&!records.some(r=>r.target instanceof HTMLDialogElement ||
+        Array.from(r.addedNodes).some(n=>n instanceof HTMLDialogElement)))return;
+      const open=blocked();
+      if(open===covered)return;
+      covered=open;
+      if(open)setSnap({hovered:false,pressed:false});
+      send?.();
+    });
+    layers.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
     const observer = new ResizeObserver(schedule);
     if (maximize.current) observer.observe(maximize.current);
     observer.observe(document.documentElement);
@@ -77,8 +91,8 @@ export function WindowControls({ guarded = true }: { guarded?: boolean }) {
         }
         const rect = maximize.current.getBoundingClientRect(),
           scale = window.devicePixelRatio;
-        if (!rect.width || !rect.height) return;
-        const bounds = {
+        if (!covered&&(!rect.width||!rect.height))return;
+        const bounds = covered?null:{
           right: Math.round((window.innerWidth - rect.right) * scale),
           top: Math.round(rect.top * scale),
           width: Math.round(rect.width * scale),
@@ -116,6 +130,7 @@ export function WindowControls({ guarded = true }: { guarded?: boolean }) {
     return () => {
       active = false;
       cancelAnimationFrame(frame);
+      layers.disconnect();
       observer.disconnect();
       window.removeEventListener('resize', schedule);
       window.visualViewport?.removeEventListener('resize', schedule);

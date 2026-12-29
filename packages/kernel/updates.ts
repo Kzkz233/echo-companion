@@ -414,7 +414,7 @@ export class Updates {
         description: name,
         input,
         output: z.any(),
-        mcp: false,
+        agentTool: false,
         permission: 'system.write',
         run: (value, caller) => {
           invariant(

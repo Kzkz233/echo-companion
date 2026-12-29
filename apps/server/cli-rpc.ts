@@ -1,3 +1,6 @@
+import { automationProgress } from '../../packages/contracts/automation-progress.ts';
+import type {OperationProof} from '../../packages/kernel/execution-evidence.ts';
+import {cliOperation,commandList} from './cli-operations.ts';
 import { z } from 'zod';
 import { id, invariant } from '../../packages/contracts/index.ts';
 import { version } from '../../packages/contracts/version.ts';
@@ -5,6 +8,20 @@ import { characterActive } from '../../packages/kernel/characters.ts';
 import type { Application } from './application.ts';
 import { buildInfo } from '../../packages/contracts/build.ts';
 import { attachmentInput } from '../../packages/contracts/execution.ts';
+
+/** Project a completed typed operation, never request payloads or arbitrary result text. */
+export function cliProof(method:string,params:unknown,result:unknown):Omit<OperationProof,'at'|'count'>|undefined {
+  const v=params as Record<string,unknown>|undefined;
+  if(method==='work.tools'||method==='commands'||method==='request.status'||v?.dryRun)return;
+  const name=method==='work.call'?v?.tool:method==='command'?v?.id:method==='operation'?v?.name:method;
+  if(typeof name!=='string'||!/^[-a-zA-Z0-9_. ]{1,70}$/.test(name))return;
+  if(!['update.status','doctor','status'].includes(method))return {name};
+  const version=z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/);
+  const data=z.object({desktop:z.object({version}),backend:z.object({version,buildId:z.string().regex(/^[a-fA-F0-9-]{8,64}$/)}),consistent:z.boolean()}).safeParse(result);
+  if(!data.success)return {name};
+  const {desktop,backend,consistent}=data.data;
+  return {name,build:{desktop:desktop.version,backend:backend.version,revision:backend.buildId.slice(0,8),consistent}};
+}
 
 const task = z.object({ type: id, id });
 const submission = z.object({ requestId: id });
@@ -16,19 +33,34 @@ const principal = { kind: 'cli' as const, permissions: new Set([
   'automation.read', 'automation.write', 'conversation.write',
 ]) };
 
-export async function cliRequest(app: Application, method: string, params: unknown) {
+export async function cliRequest(app: Application, method: string, params: unknown, client?:import('../../packages/kernel/cli-access.ts').CliGrant) {
+  if(client?.work)return client.work(method,params);
+  if(client){
+    // Never delegate a session credential to the owner management surface.
+    if(['update.status','status','doctor'].includes(method)){
+      z.strictObject({}).parse(params);
+      const {desktop,backend,consistent}=await app.updates.status();
+      return {version,desktop,backend,consistent,client:client.name};
+    }
+    invariant(['operation','commands','command','request.status'].includes(method),'cli_scope','此命令只对本机用户开放。');
+  }
   const manage = { kind: 'cli' as const, permissions: new Set(['system.read', 'system.write', 'knowledge.read', 'knowledge.write', 'semantic.read', 'semantic.write', 'files.read']) };
   const management: Record<string, string> = {
-    'pipeline.status': 'knowledge.pipeline.status', 'pipeline.save': 'knowledge.pipeline.save',
-    'migration.plan': 'semantic.migration.plan', 'migration.start': 'semantic.migration.start', 'migration.status': 'semantic.migration.status',
-    'migration.pause': 'semantic.migration.pause', 'migration.resume': 'semantic.migration.resume', 'migration.rollback': 'semantic.migration.rollback',
-    'knowledge.vaults': 'knowledge.vaults', 'knowledge.import': 'knowledge.import-job', 'knowledge.search': 'knowledge.search', 'knowledge.inspect': 'knowledge.graph',
+    'pipeline.status':'knowledge.pipeline.status',
     'lifecycle.request': 'system.lifecycle.request', 'lifecycle.status': 'system.lifecycle.status', 'lifecycle.cancel': 'system.lifecycle.cancel',
     'update.check': 'updates.check', 'update.stage': 'updates.stage', 'update.status': 'updates.status', 'update.rollback': 'updates.rollback',
   };
   if (management[method]) return app.registry.call(management[method], params, manage);
-  if (method === 'commands') { z.object({}).parse(params); return app.cli.list(); }
-  if (method === 'command') { const v = z.object({ id: z.string(), input: z.unknown().default({}) }).parse(params); return app.cli.call(v.id, v.input); }
+  if(method==='request.status'){
+    const {requestId}=submission.parse(params);
+    const receipt=app.store.receipt(client?'cli.client.'+client.id+'.'+requestId:'cli.operation.'+requestId);
+    invariant(receipt&&(!client||client.scopes.includes(receipt.scope)),'cli_request','找不到请求记录。');
+    if(receipt.state==='completed')return {state:'completed',requestId,result:receipt.result};
+    return {state:receipt.state==='accepted'&&receipt.processId!==process.pid?'unknown':receipt.state,requestId,code:receipt.code};
+  }
+  if (method === 'operation') return cliOperation(app,params,client);
+  if (method === 'commands') { z.object({}).parse(params); return [...commandList(app).filter(c=>!client || c.externalScope&&client.scopes.includes(c.externalScope)),...(await app.cli.list()).filter(c=>!client||c.externalRead&&client.scopes.includes('plugin.'+c.id))]; }
+  if (method === 'command') { const v = z.object({ id: z.string(), input: z.unknown().default({}) }).parse(params); return app.cli.call(v.id, v.input,client?.scopes); }
   if (method === 'jobs') { z.object({}).parse(params); return app.jobs.list(); }
   if (method === 'job.control') { const v = z.object({ id: z.string(), action: z.enum(['pause', 'resume', 'cancel']) }).parse(params); return app.jobs.control(v.id, v.action, new AbortController().signal); }
   if (method === 'plugins') { z.object({}).parse(params); return [...app.plugins.plugins.values()].map(p => ({ id: p.manifest.id, version: p.manifest.version, enabled: app.plugins.active.has(p.manifest.id) })); }
@@ -45,16 +77,14 @@ export async function cliRequest(app: Application, method: string, params: unkno
   });
   const tasks = async () => {
     const catalog = await app.registry.call('automation.catalog', {}, principal) as {
-      types: Array<{ id: string; canRun: boolean; items: Array<{
-        id: string; name: string; state: string; enabled: boolean; personaId?: string;
-        suspendedByCharacter?: boolean; lastAt?: string; nextAt?: number;
-      }> }>;
+      types: Array<{ id: string; canRun: boolean; items: import('../../packages/kernel/automation.ts').AutomationItem[] }>;
       unavailable: string[];
     };
     return { tasks: catalog.types.flatMap((type) => type.items.map((item) => ({
-      type: type.id, id: item.id, name: item.name, state: item.state, enabled: item.enabled,
+      type: type.id, id: item.id, name: item.name, state: item.state, progress:automationProgress(item).state,
+      unfinishedCount:item.unfinishedCount, enabled: item.enabled,
       personaId: item.personaId, lastAt: item.lastAt, nextAt: item.nextAt,
-      canRun: type.canRun && !item.suspendedByCharacter,
+      canRun: type.canRun && !item.suspendedByCharacter && !item.launchIssue && !item.waitingForUser && !item.needsReconciliation && item.state!=='running',
     }))), unavailable: catalog.unavailable };
   };
   switch (method) {

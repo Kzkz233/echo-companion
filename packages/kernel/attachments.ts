@@ -8,7 +8,7 @@ import type { Store } from './store.ts';
 import { within } from '../backends/project-root.ts';
 
 const maxBytes = 8 * 1024 * 1024;
-function safeName(input: string) {
+export function safeName(input: string) {
   const name = basename(input).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 140).replace(/[. ]+$/, '');
   return !name || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name) ? 'attachment-' + (name || 'file') : name;
 }
@@ -23,6 +23,13 @@ async function matchingProjectFile(project: string, candidate: string | undefine
   if (info.isFile() && info.size === bytes.length && (await readFile(actual)).equals(bytes)) return actual;
 }
 
+export async function revealFolder(folder:string){
+  invariant(process.platform==='win32','platform','文件位置仅在 Windows 桌面端可用。');
+  invariant(await realpath(folder)===folder,'attachment_path','附件导出目录的位置已变化。');
+  const explorer = execFile(join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [folder], { windowsHide: true });
+  await new Promise<void>((resolve, reject) => { explorer.once('spawn', resolve); explorer.once('error', reject); });
+  return {opened:true};
+}
 export class Attachments {
   readonly root: string;
   constructor(readonly store: Store) {
@@ -166,9 +173,7 @@ export class Attachments {
         await writeFile(path, bytes, { flag: 'wx' });
       }
     }
-    const explorer = execFile(join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [folder], { windowsHide: true });
-    await new Promise<void>((resolve, reject) => { explorer.once('spawn', resolve); explorer.once('error', reject); });
-    return { opened: true };
+    return revealFolder(folder);
   }
   async download(conversationId: string, id: string) {
     const [item] = this.metadata([id], conversationId);

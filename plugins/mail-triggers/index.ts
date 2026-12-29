@@ -197,7 +197,10 @@ export class MailTriggers {
     const legacy = previousPolicy ?? (oldInput
       ? { ...legacyFilters.parse(settings), shared: [] }
       : undefined);
-    const rule = ruleSchema.parse({ ...settings, id, useLegacyFilters: settings.useLegacyFilters ?? oldInput });
+    // Freeze the old notice destination only when importing the retired filter shape.
+    const rule = ruleSchema.parse({ ...(oldInput && settings.outputTargets===undefined && settings.action!=='conversation'
+      ? {outputTargets:['core.chat','notifications.inbox',...(settings.bubble?['avatar.bubble']:[])]} : {}),
+      ...settings, id, useLegacyFilters: settings.useLegacyFilters ?? oldInput });
     invariant(!rule.useLegacyFilters || legacy, 'trigger_conditions', '此任务没有可沿用的旧筛选规则。');
     const persist = () => {
       if (rule.useLegacyFilters && !previousPolicy) this.store.put(policies, id, legacy);
@@ -589,7 +592,7 @@ export class MailTriggers {
           'mail-triggers.read',
           (_v, _s, caller) => {
             const allowed =
-              caller.kind === 'mcp'
+              caller.kind === 'agent'
                 ? new Set(
                     caller.personaId
                       ? mailAccounts(this.store, caller.personaId).map((a) => a.id)
@@ -620,7 +623,7 @@ export class MailTriggers {
             return {
               scope: 'character',
               defaults: ruleSchema.omit({ id: true }).parse({
-                outputTargets: ['core.chat', 'notifications.inbox'],
+                outputTargets: ['core.chat'],
               }),
               fields: [
                 {

@@ -1,3 +1,4 @@
+import {version} from '../contracts/version.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -146,7 +147,7 @@ export class ExternalMcp {
         description: 'Manage external MCP',
         owner: 'core',
         permission: name === 'list' ? 'system.read' : 'system.write',
-        mcp: false,
+        agentTool: false,
         input,
         output: z.unknown(),
         run: (value, caller, signal) => {
@@ -320,7 +321,7 @@ export class ExternalMcp {
           permission,
           description: tool.description || tool.name,
           owner: 'external-mcp',
-          mcp: true,
+          agentTool: true,
           roleOnly: true,
           input,
           toolInputSchema: tool.inputSchema,
@@ -394,7 +395,7 @@ export class ExternalMcp {
   private open(connection: Connection): Session {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, this.lifecycle.signal]);
-    const client = new Client({ name: 'echo-agent', version: '1.0.0' });
+    const client = new Client({ name: 'echo-companion', version });
     let disposePeer: (() => Promise<void>) | undefined;
     const ready = (async () => {
       const key = connection.credential ? await this.secrets.get(connection.credential) : undefined;

@@ -1,33 +1,41 @@
 import { useEffect, useState } from 'react';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
-import { Button, sameData, useUnsavedChanges } from './ui.tsx';
+import { Button, useUnsavedChanges } from './ui.tsx';
 import { ModelChoice } from './model-choice.tsx';
 
-export function PluginInferenceRoutes({ pluginId, data, act }: any) {
+export function PluginInferenceRoutes({ pluginId, surface, data, act }: any) {
   const tasks = data.inference.tasks.filter(
     (task: any) =>
       task.scope !== 'character' &&
-      (task.settingsOwner ?? task.owner) === pluginId &&
-      (!task.visibleWhen || Boolean(task.visibleWhen.negate) !==
-        (data.pluginSettings[pluginId]?.[task.visibleWhen.key] === task.visibleWhen.value)),
+      (surface
+        ? task.settingsSurface === surface
+        : (task.settingsOwner ?? task.owner) === pluginId) &&
+      (!task.visibleWhen ||
+        Boolean(task.visibleWhen.negate) !==
+          (data.pluginSettings[task.owner]?.[task.visibleWhen.key] === task.visibleWhen.value)),
   );
-  const [routes, setRoutes] = useState<Record<string, string>>(data.routes ?? {});
-  const savedRoutes = JSON.stringify(data.routes ?? {});
-  // Bootstrap polling creates fresh objects even when no route has changed.
-  // Do not erase a user's unsaved selection on an unrelated progress update.
-  useEffect(() => setRoutes(JSON.parse(savedRoutes)), [savedRoutes, pluginId]);
-  const baseline = Object.fromEntries(
-    tasks.map((task: any) => [task.id, data.routes?.[task.id] ?? '']),
+  const [edits, edit] = useState<Record<string, string>>({});
+  useEffect(() => edit({}), [pluginId, surface]);
+  const routes = { ...data.routes, ...edits };
+  const changes = Object.fromEntries(
+    tasks
+      .filter(
+        (task: any) =>
+          Object.hasOwn(edits, task.id) && edits[task.id] !== (data.routes?.[task.id] ?? ''),
+      )
+      .map((task: any) => [task.id, edits[task.id] || null]),
   );
-  const current = Object.fromEntries(tasks.map((task: any) => [task.id, routes[task.id] ?? '']));
-  const dirty = tasks.length > 0 && !sameData(current, baseline);
-  useUnsavedChanges(dirty, '推理任务路由');
+  const dirty = Object.keys(changes).length > 0;
+  useUnsavedChanges(dirty, '模型选择');
   if (!tasks.length) return null;
 
   return (
-    <section className="plugin-inference-routes">
-      <h3>{t('模块推理模型')}</h3>
+    <details
+      className="plugin-inference-routes advanced-settings"
+      open={surface ? undefined : true}
+    >
+      <summary>{t(surface ? '转录与检索模型' : '使用的模型')}</summary>
       {tasks.map((task: any) => (
         <ModelChoice
           key={task.id}
@@ -36,7 +44,7 @@ export function PluginInferenceRoutes({ pluginId, data, act }: any) {
           label={task.label}
           inheritLabel="未启用"
           value={routes[task.id] ?? ''}
-          onChange={(value) => setRoutes({ ...routes, [task.id]: value })}
+          onChange={(value) => edit((previous) => ({ ...previous, [task.id]: value }))}
         />
       ))}
       <div className="form-actions">
@@ -44,17 +52,14 @@ export function PluginInferenceRoutes({ pluginId, data, act }: any) {
           disabled={!dirty}
           onClick={() =>
             act(async () => {
-              const saved = await rpc(
-                'routes.save',
-                Object.fromEntries(tasks.map((task: any) => [task.id, routes[task.id] || null])),
-              );
-              setRoutes(saved);
-            }, t('任务路由已保存'))
+              await rpc('routes.save', changes);
+              edit({});
+            }, t('模型选择已保存'))
           }
         >
-          {t('保存任务路由')}
+          {t('保存模型选择')}
         </Button>
       </div>
-    </section>
+    </details>
   );
 }

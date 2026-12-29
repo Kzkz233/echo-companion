@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { rpc } from './client.ts';
 import { Button, useUnsavedChanges } from './ui.tsx';
 import { t, statusText } from './i18n.ts';
+import { inferenceTasks } from '../../../packages/contracts/inference.ts';
+import { PluginInferenceRoutes } from './plugin-inference-routes.tsx';
+import { ModelChoice } from './model-choice.tsx';
 import { mediaExtensions } from '../../../packages/contracts/speech.ts';
 
 export default function IngestionView({ data, act }: any) {
@@ -48,7 +51,7 @@ export default function IngestionView({ data, act }: any) {
     setPolicy({ ...policy, [key]: value });
     setPlan(undefined);
   };
-  const models = (data.inference?.models ?? []).filter((m: any) => m.embedding?.enabled);
+  const shared=data.routes?.[inferenceTasks.embedding];
   return (
     <section className="card inference-form">
       <h2>{t('入库流程')}</h2>
@@ -85,17 +88,8 @@ export default function IngestionView({ data, act }: any) {
             </select>
           </label>
         ))}
-        <label className="field">
-          <span>{t('语义索引模型')}</span>
-          <select value={policy.modelId} onChange={(e) => set('modelId', e.target.value)}>
-            <option value="">{t('沿用共享语义模型')}</option>
-            {models.map((m: any) => (
-              <option value={m.id} key={m.id}>
-                {m.name} · {m.embedding.inputs.join(', ')}
-              </option>
-            ))}
-          </select>
-        </label>
+        {semantic && <ModelChoice label="语义索引模型" data={data} taskId={inferenceTasks.embedding}
+          value={policy.modelId} inheritValue={shared} inheritLabel="沿用共享语义模型" onChange={id=>set('modelId',id)}/>}
         {(['imageProcessor', 'mediaProcessor'] as const).map((key, i) => (
           <label className="field" key={key}>
             <span>{t(i === 0 ? '原生图片索引处理' : '原生音视频索引处理')}</span>
@@ -171,6 +165,7 @@ export default function IngestionView({ data, act }: any) {
           {t('保存默认流程')}
         </Button>
       </div>
+      <PluginInferenceRoutes surface="knowledge.ingestion" data={data} act={act}/>
       {semantic && (
         <details className="library-advanced">
           <summary>{t('更新已有内容')}</summary>

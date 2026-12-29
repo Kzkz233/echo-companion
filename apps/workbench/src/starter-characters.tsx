@@ -5,8 +5,10 @@ import { Button, useConfirm } from './ui.tsx';
 import { QuickModel } from './quick-model.tsx';
 import { ModelChoice } from './model-choice.tsx';
 
-export function StarterCharacters({ data, act, openRole, openSettings, openKnowledge }: any) {
+export function StarterCharacters({ data, act, openRole, openKnowledge }: any) {
   const [catalog, setCatalog] = useState<any>();
+  const [error,fail]=useState(false);
+  const [revision,reload]=useState(0);
   const [model, setModel] = useState('');
   const [choice, setChoice] = useState('aria');
   const [connecting, setConnecting] = useState(false);
@@ -21,11 +23,12 @@ export function StarterCharacters({ data, act, openRole, openSettings, openKnowl
           data.conversations?.find(
             (c: any) => c.personaId === value.existing?.roles?.[0] && c.kind === 'main',
           )?.binding?.profileId ??
+          data.profiles.find((p:any)=>p.id===data.routes?.['core.chat']&&p.available&&p.eligibility?.conversation)?.id ??
           data.profiles.find((p: any) => p.available && p.eligibility?.conversation)?.id ?? '',
       );
-    });
-  }, []);
-  if (!catalog) return null;
+    }).catch(()=>fail(true));
+  }, [revision]);
+  if (!catalog) return error?<Button secondary onClick={()=>{fail(false);reload(n=>n+1)}}>{t('重新加载示例伙伴')}</Button>:null;
   const existingRole = data.personas?.find((role: any) => role.id === catalog.characters.find((c:any)=>c.id===choice)?.roleId);
   const start = async (profileId: string) => {
     const result = await act(() => rpc('characters.examples.create', { profileId, requestId, pairOnly:true }), '');
@@ -35,6 +38,7 @@ export function StarterCharacters({ data, act, openRole, openSettings, openKnowl
     <section className="starter-characters card">
       {!catalog.existing && <section className="starter-setup">
         <h2>{t('选择聊天伙伴')}</h2>
+        <p className="muted">{t('两位伙伴都会加入。选择先和谁聊天，任务和桌宠可稍后开启。')}</p>
         <div className="starter-character-grid">{catalog.characters.map((entry: any) => <label key={entry.id} className="starter-choice">
           <input type="radio" name="starter-character" value={entry.id} checked={choice === entry.id} onChange={() => setChoice(entry.id)} />
           <img src={entry.portrait} width="48" height="48" alt="" /><span><strong>{entry.name}</strong><br/>{t(entry.description)}</span></label>)}</div>
@@ -131,11 +135,6 @@ export function StarterCharacters({ data, act, openRole, openSettings, openKnowl
                 }
               >
                 {t('更新示例文案')}
-              </Button>
-            )}
-            {!catalog.existing && (
-              <Button secondary onClick={() => openSettings('backends')}>
-                {t('配置模型服务')}
               </Button>
             )}
             <span className="muted">

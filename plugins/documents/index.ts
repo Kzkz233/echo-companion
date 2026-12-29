@@ -89,7 +89,7 @@ export class Documents {
           owner: 'documents',
           description: '读取解析连接配置状态，不上传文档或创建解析任务',
           permission: 'documents.read',
-          mcp: false,
+          agentTool: false,
           input: z.object({}),
           output: z.object({
             api: z.object({ configured: z.boolean(), endpoint: z.string() }),
@@ -133,7 +133,7 @@ export class Documents {
           owner: 'documents',
           description: '读取文档解析回执',
           permission: 'documents.read',
-          mcp: false,
+          agentTool: false,
           input: z.object({}),
           output: z.array(
             z.object({

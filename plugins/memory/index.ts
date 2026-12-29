@@ -562,7 +562,7 @@ export class Memories {
           {
             id: 'memory',
             blocks: [
-              { id: 'memory.core', layer: 'stable', after: ['persona.profile'], label: '核心记忆', worker: 'default' },
+              { id: 'memory.core', layer: 'stable', after: ['persona.profile'], label: '核心记忆', worker: 'optional' },
               { id: 'memory.recall', layer: 'turn', historyDependent: true, worker: 'optional', label: '记忆召回' },
             ],
             prepare: async ({ conversation, text, effective, phase }, signal) => {
@@ -600,7 +600,7 @@ export class Memories {
           input: z.ZodType,
           permission: string,
           run: (v: any, c: any, s: AbortSignal) => any,
-          mcp = true,
+          agentTool = true,
         ) =>
           registry.register({
             name,
@@ -610,7 +610,7 @@ export class Memories {
             owner: 'memory',
             permission,
             ...(name==='memory.recall'?{shortQuery:{topic:'memory',description:'按 query 查找本伙伴的记忆',arguments:({query},identity)=>({...identity,text:query})}}:{}),
-            mcp,
+            agentTool,
             run,
           });
         op('memory.browse', '浏览所选伙伴的记忆', browseLibrary, 'memory.read', (v, caller): CatalogResult => {
@@ -642,7 +642,7 @@ export class Memories {
             const rows = this.store
               .documents<Memory>('memories')
               .filter((m) => !personaId || m.personaId === personaId);
-            return caller.kind === 'mcp' ? rows.slice(v.offset, v.offset + v.limit).map(memorySummary) : rows;
+            return caller.kind === 'agent' ? rows.slice(v.offset, v.offset + v.limit).map(memorySummary) : rows;
           },
         );
         const personaFor = (caller: Caller, requested?: string) => {
@@ -688,6 +688,18 @@ export class Memories {
             this.authorizeChange(caller, value.change.operation, value.change.sources);
             const work = caller.conversationId && this.store.document<WorkAuthority>('work-authorities', caller.conversationId);
             if (work && work.memoryReadRequired) {
+              if(value.change.operation==='add') for (const key of work.previousChangeIds??[]) {
+                const previous=this.store.document<{personaId:string;operation:string;after?:Memory}>('memory-changes',key);
+                if(previous?.operation!=='add'||previous.personaId!==personaId||!previous.after)continue;
+                const old=previous.after;
+                const sameBody=old.text.trim()===value.change.text?.trim();
+                const covered=value.change.sources?.length && value.change.sources.every((s:string)=>old.sources?.includes(s));
+                if(!sameBody&&!covered)continue;
+                const current=this.store.document<Memory>('memories',old.id);
+                invariant(!sameBody && current && current.personaId===personaId, 'memory_already_written',
+                  '此前已有写入回执 '+key+'，请核对并直接使用原回执，不要重复新增。');
+                requireRead(this.store,caller.conversationId!,current);
+              }
               for (const subjectId of [value.change.subjectId, ...value.change.merged.map((item: { id: string }) => item.id)].filter(Boolean)) {
                 const memory = this.store.document<Memory>('memories', subjectId!);
                 invariant(memory && memory.personaId === personaId, 'memory_owner', '记忆不属于当前伙伴。');

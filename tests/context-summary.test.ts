@@ -1,3 +1,4 @@
+import { DEFAULT_RETRY_POLICY } from '@earendil-works/pi-durable';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeContext } from '../packages/backends/context-summary.ts';
@@ -60,12 +61,12 @@ test('empty tool-free summaries get one correction with the original history and
     const result = await summarizeContext({ ...base, onItem: item => events.push(item.id), generate: async request => {
       attempts.push(request);
       if (attempts.length === 1) {
-        request.modelRetryBudget!.used = 3;
+        request.modelRetryBudget!.used = DEFAULT_RETRY_POLICY.maxRetries - 1;
         if (code === 'blank') return { text: '\n ' };
         throw new EchoError(code, 'Empty');
       }
       assert.equal(request.modelRetryBudget, attempts[0].modelRetryBudget);
-      assert.equal(request.modelRetryBudget!.used, 4);
+      assert.equal(request.modelRetryBudget!.used, DEFAULT_RETRY_POLICY.maxRetries);
       assert.notEqual(request.requestId, attempts[0].requestId);
       assert.equal(request.toolPolicy, 'none');
       assert.deepEqual(request.messages[1], attempts[0].messages[1]);
@@ -81,7 +82,7 @@ test('empty tool-free summaries get one correction with the original history and
     const controller = new AbortController();
     await assert.rejects(summarizeContext({ ...base, signal: controller.signal, generate: async request => {
       calls++;
-      if (failure === 'budget') request.modelRetryBudget!.used = 5;
+      if (failure === 'budget') request.modelRetryBudget!.used = DEFAULT_RETRY_POLICY.maxRetries;
       if (failure === 'cancelled') controller.abort();
       throw new EchoError('pi_empty', 'Empty', failure === 'uncertain');
     } }));

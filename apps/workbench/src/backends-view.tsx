@@ -1,15 +1,15 @@
+import {confirmLaunch} from './launch-control.tsx';
 import { AppTime } from './message-time.tsx';
-import { QuickModel } from './quick-model.tsx';
+import { locations, requiredRefs, usageSummary, deletionHint, confirmModelRemoval } from './model-key.tsx';
+import { Fields, defaults } from './model-fields.tsx';
 import { CredentialInput } from './credential-input.tsx';
 import { openCodexLogin } from './account-login.ts';
 import {
   connectionForPurpose,
-  isBundledEmbedding,
   modelDisplayName,
 } from '../../../packages/contracts/model-services.ts';
 import { useEffect } from 'react';
 import { useRef, useState } from 'react';
-import { z } from 'zod';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 import { ReasoningSelect } from './reasoning-select.tsx';
@@ -87,69 +87,12 @@ function ModelGenerationCheck({ model, connection, changed }: {
   </div>;
 }
 const modalities = { text: '文本', image: '图像', audio: '音频', video: '视频' };
-const defaults = (schema: any) => {
-  try {
-    return z.fromJSONSchema(schema).parse({}) as any;
-  } catch {
-    return {};
-  }
-};
-function Fields({ fields, value, onChange }: any) {
-  return fields.map((f: any) => (
-    <label className="field" key={f.key}>
-      <span>{t(f.label)}</span>
-      {f.type === 'boolean' ? (
-        <input
-          type="checkbox"
-          checked={value[f.key] ?? false}
-          onChange={(e) => onChange(f.key, e.target.checked)}
-        />
-      ) : f.type === 'path' ? (
-        <PathInput
-          label={t(f.label)}
-          directory={f.pathMode === 'directory'}
-          value={value[f.key] ?? ''}
-          onChange={(v: string) => onChange(f.key, v)}
-        />
-      ) : ['textarea', 'string-list'].includes(f.type) ? (
-        <textarea
-          aria-label={t(f.label)}
-          rows={3}
-          value={Array.isArray(value[f.key]) ? value[f.key].join('\n') : (value[f.key] ?? '')}
-          onChange={(e) =>
-            onChange(f.key, f.type === 'string-list' ? e.target.value.split('\n') : e.target.value)
-          }
-        />
-      ) : f.type === 'select' ? (
-        <select
-          aria-label={t(f.label)}
-          value={value[f.key] ?? ''}
-          onChange={(e) => onChange(f.key, e.target.value)}
-        >
-          {f.options.map((o: string) => (
-            <option key={o} value={o}>
-              {t(f.optionLabels?.[o] ?? o)}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input
-          type={f.type === 'number' ? 'number' : 'text'}
-          value={value[f.key] ?? ''}
-          onChange={(e) =>
-            onChange(f.key, f.type === 'number' ? Number(e.target.value) : e.target.value)
-          }
-        />
-      )}
-    </label>
-  ));
-}
-function BackendServices({
+export default function BackendServices({
   data,
   act,
   owner = 'core',
   purpose = 'generation',
-  embedded = false, initialConnectionId, initialModelId, newService = false, addModel = false,
+  areaModelIds,focused=false, onSaved, onDirty, onDeleted, embedded = false, initialConnectionId, initialModelId, newService = false, addModel = false,
 }: any) {
   const allAdapters = data.inference.adapters;
   const accepts = (adapter: any) =>
@@ -168,11 +111,13 @@ function BackendServices({
   const groupId = initial && (initial.serviceId ?? initial.id);
   const visibleConnections = data.connections.filter((connection: any) => {
     const adapter = selectedAdapters.find((adapter: any) => adapter.id === connection.adapterId);
-    return (!groupId || (connection.serviceId ?? connection.id) === groupId) && adapter && (connection.id === initialConnectionId || connectionForPurpose(connection, adapter, data.inference.models, purpose));
+    const scoped=!areaModelIds || !data.inference.models.some((m:ModelProfile)=>m.connectionId===connection.id) ||
+      data.inference.models.some((m:ModelProfile)=>m.connectionId===connection.id&&areaModelIds.has(m.id));
+    return scoped && (!groupId || (connection.serviceId ?? connection.id) === groupId) && adapter && (connection.id === initialConnectionId || connectionForPurpose(connection, adapter, data.inference.models, purpose));
   });
   const visibleModels = data.inference.models.filter(
     (model: ModelProfile) =>
-      visibleConnections.some((connection: Connection) => connection.id === model.connectionId) &&
+      (!areaModelIds||areaModelIds.has(model.id)) && visibleConnections.some((connection: Connection) => connection.id === model.connectionId) &&
       (purpose === 'embedding'
         ? model.embedding.enabled
         : purpose === 'transcription'
@@ -221,7 +166,7 @@ function BackendServices({
       id: crypto.randomUUID(),
       name: t('新的模型'),
       connectionId: c?.id ?? 'unselected',
-      ...(a?.engine==='acp' ? {model:'default'} : {}),
+      ...(a?.defaultModel ? {model:a.defaultModel} : {}),
       generation: {
         enabled: purpose === 'generation' && (a ? !!a.generation.length : true),
         inputs: ['text'],
@@ -246,12 +191,12 @@ function BackendServices({
     [template, setTemplate] = useState(''),
     [secret, setSecret] = useState(''),
     [auth, setAuth] = useState<any>(),
+    [manualLaunch, setManualLaunch]=useState(false),
     [connectionCheck, setConnectionCheck] = useState<any>(),
     [catalog, setCatalog] = useState<Record<string, ModelListing[]>>({}),
     [catalogIssue, setCatalogIssue] = useState(''),
     [catalogLoading, setCatalogLoading] = useState(false),
-    [modelFeedback, setModelFeedback] = useState<{ message: string; failed: boolean }>(),
-    [runtime, setRuntime] = useState<any>();
+    [modelFeedback, setModelFeedback] = useState<{ message: string; failed: boolean }>();
   useEffect(() => {
     if (!auth?.loginId || auth.account) return;
     let alive = true;
@@ -286,6 +231,7 @@ function BackendServices({
     Boolean(secret) ||
     !sameData(connection, connectionBase.current);
   const modelChanged = !sameData(model, modelBase.current);
+  useEffect(()=>onDirty?.(tab==='models'?modelChanged:connectionChanged),[modelChanged,connectionChanged,tab,onDirty]);
   useUnsavedChanges(
     tab === 'models' ? modelChanged : connectionChanged,
     '模型服务',
@@ -337,7 +283,8 @@ function BackendServices({
     setCatalogLoading(true);
     try {
       const models = await rpc<ModelListing[]>('connections.models', { id, refresh });
-      if (ticket === catalogRequest.current) setCatalog((all) => ({ ...all, [id]: models }));
+      if (ticket === catalogRequest.current && (models.length || refresh || !modelAdapter?.modelCatalogManual))
+        setCatalog((all) => ({ ...all, [id]: models }));
     } catch (error) {
       if (ticket === catalogRequest.current) setCatalogIssue((error as Error).message);
     } finally {
@@ -348,7 +295,7 @@ function BackendServices({
     if (
       tab === 'models' &&
       modelConnection &&
-      modelAdapter?.modelCatalogProvider &&
+      !focused && modelAdapter?.modelCatalogProvider &&
       !catalog[modelConnection.id]
     )
       void loadModels(modelConnection.id);
@@ -362,6 +309,11 @@ function BackendServices({
     };
   }, [tab, modelConnection?.id, modelConnection?.adapterId]);
   const catalogOptions = catalog[model.connectionId] ?? [];
+  const places = locations(references,data,model.id);
+  const blocked = deletionHint(references,data,model.id);
+  const defaultModel = modelAdapter?.defaultModel ?? '';
+  const selectorLabel = t(modelAdapter?.engine === 'codex' ? 'Codex 模型' :
+    modelAdapter?.engine === 'dsh' ? 'DSH 模型' : modelAdapter?.workerOnly ? '工作端模型' : 'API 模型');
   const mode =
     adapter?.family === 'local-runtime' || connection.deployment === 'local'
       ? 'local'
@@ -404,7 +356,7 @@ function BackendServices({
         <p className="muted">{t('启用对应插件后即可配置服务。')}</p>
       ) : (
         <div className="inference-workspace service-workspace">
-          <aside className="card inference-list">
+          {!focused && <aside className="card inference-list">
             <div className="row between">
               <h2>
                 {t(
@@ -461,7 +413,7 @@ function BackendServices({
               </div>
             ))}
             {!connections.length && <p className="muted">{t('添加服务后选择要使用的模型。')}</p>}
-          </aside>
+          </aside>}
           <div className="service-editor">
             {tab === 'connections' && (
               <section className="card inference-editor">
@@ -538,6 +490,7 @@ function BackendServices({
                         setConnection({ ...connection, config: { ...connection.config, [key]: v } })
                       }
                     />
+                    {adapter.engine === 'agy' && <p className="muted">{t('使用已登录的 Antigravity CLI，启动时启用沙箱。未登录时请先运行 agy login。')}</p>}
                     {adapter.engine === 'dsh' && (
                       <p className="muted">
                         {t(
@@ -549,6 +502,11 @@ function BackendServices({
                       adapter.connectionFields.some((f) => f.key === 'command') && (
                         <details className="advanced-settings" open={adapter.engine==='acp' || undefined}>
                           <summary>{t('高级启动设置')}</summary>
+                          {!connections.some(c=>c.id===connection.id)&&<label className="inline-toggle"><input type="checkbox" checked={manualLaunch} onChange={e=>setManualLaunch(e.target.checked)}/>{t('仅手动启动')}</label>}
+                          {adapter.launchPresets?.map(preset=><Button secondary key={preset.command}
+                            onClick={()=>{setConnection({...connection,name:preset.name,config:{...connection.config,command:preset.command,args:preset.args}});setConnectionCheck(undefined)}}>
+                            {t('填入已安装的工作端')} · {preset.name}
+                          </Button>)}
                           <Fields
                             fields={adapter.connectionFields.filter((f) =>
                               ['command', 'args', 'cwd'].includes(f.key),
@@ -573,8 +531,7 @@ function BackendServices({
                     )}
                     <div className="form-actions">
                       <Button
-                        onClick={() =>
-                          act(async () => {
+                        onClick={async () => {
                             let value = Array.isArray(connection.config.args)
                               ? {
                                   ...connection,
@@ -586,6 +543,14 @@ function BackendServices({
                                   },
                                 }
                               : connection;
+                            let launch: {automatic:boolean;revision:string}|undefined;
+                            if(adapter.workerOnly){
+                              const existing=connections.some(c=>c.id===connection.id);
+                              const automatic=existing ? await rpc('workers.launchInfo',{id:connection.id}).then((r:any)=>!r.manual).catch(()=>false):!manualLaunch;
+                              launch=await act(()=>confirmLaunch(value,confirm,automatic),'',false);
+                              if(!launch)return;
+                            }
+                            await act(async()=>{
                             if (secret) {
                               const reference = 'connection-' + connection.id;
                               await rpc('credentials.save', { reference, secret });
@@ -594,7 +559,7 @@ function BackendServices({
                                 config: { ...value.config, apiKeyRef: reference },
                               };
                             }
-                            const saved = await rpc('connections.save', value);
+                            const saved = await rpc('connections.save', {...value,...(launch&&{launch})});
                             connectionBase.current = saved;
                             setConnection(saved);
                             setConnectionCheck(undefined);
@@ -605,7 +570,7 @@ function BackendServices({
                             );
                             setSecret('');
                           }, t('服务已保存'))
-                        }
+                        }}
                       >
                         {t('保存服务')}
                       </Button>
@@ -623,7 +588,7 @@ function BackendServices({
                             )
                           }
                         >
-                          {t(adapter.family === 'api' ? '读取模型目录' : '测试连接')}
+                          {t(adapter.family === 'api' ? '读取模型目录' : adapter.workerOnly ? '启动一次并检查' : '测试连接')}
                         </Button>
                       )}
                       {connectionCheck && !connectionChanged && (
@@ -636,9 +601,6 @@ function BackendServices({
                                 count: connectionCheck.modelCount,
                               })}
                             </small>
-                          )}
-                          {connectionCheck.verified === 'upstream+runtime' && (
-                            <small>{t('DSH SDK 初始化正常；未发送推理请求。')}</small>
                           )}
                           {connectionCheck.note && <small>{t(connectionCheck.note)}</small>}
                         </div>
@@ -769,9 +731,9 @@ function BackendServices({
                     </label>
                     <div className="model-service-origin">
                       <span>{modelConnection?.name}</span>
-                      <Button secondary onClick={() => pickConnection(modelConnection!)}>
+                      {!focused && <Button secondary onClick={() => pickConnection(modelConnection!)}>
                         {t('服务设置')}
-                      </Button>
+                      </Button>}
                     </div>
                     {modelConnection && model.generation.enabled && ['api', 'pi'].includes(modelAdapter?.engine ?? '') &&
                       models.some(saved => saved.id === model.id) && (
@@ -812,21 +774,22 @@ function BackendServices({
                         </select>
                       </label>
                     )}
-                    {modelAdapter?.engine === 'codex' ? (
+                    {modelAdapter?.modelCatalogProvider ? (
                       <>
                         <label className="field">
-                          <span>{t('Codex 模型')}</span>
+                          <span>{selectorLabel}</span>
                           <select
-                            aria-label={t('Codex 模型')}
-                            value={model.model}
+                            aria-label={selectorLabel}
+                            value={model.model || defaultModel}
                             onChange={(e) => setModel({ ...model, model: e.target.value })}
                           >
-                            <option value="">{t('跟随后端默认')}</option>
-                            {model.model &&
+                            <option value={defaultModel}>{t(defaultModel ? '工作端默认模型' :
+                              modelAdapter.engine === 'codex' ? '跟随后端默认' : '选择模型')}</option>
+                            {model.model && model.model !== defaultModel &&
                               !catalogOptions.some((entry) => entry.id === model.model) && (
                                 <option value={model.model}>{model.model}</option>
                               )}
-                            {catalogOptions.map((entry) => (
+                            {catalogOptions.filter(row => row.id !== defaultModel).map((entry) => (
                               <option value={entry.id} key={entry.id}>
                                 {entry.label}
                               </option>
@@ -839,51 +802,13 @@ function BackendServices({
                             disabled={catalogLoading}
                             onClick={() => void loadModels(model.connectionId, true)}
                           >
-                            {t(catalogLoading ? '读取模型中' : '刷新模型列表')}
+                            {t(catalogLoading ? '读取模型中' : modelAdapter.modelCatalogManual && !catalogOptions.length
+                              ? '读取工作端模型' : '刷新模型列表')}
                           </Button>
                           {catalogIssue && <small className="warning">{catalogIssue}</small>}
-                        </div>
-                        <details className="advanced-settings">
-                          <summary>{t('手动填写模型 ID')}</summary>
-                          <label className="field">
-                            <span>{t('模型 ID')}</span>
-                            <input
-                              value={model.model}
-                              onChange={(e) => setModel({ ...model, model: e.target.value })}
-                            />
-                          </label>
-                        </details>
-                      </>
-                    ) : modelAdapter && ['api', 'pi', 'dsh'].includes(modelAdapter.engine) ? (
-                      <>
-                        <label className="field">
-                          <span>{t(modelAdapter.engine === 'dsh' ? 'DSH 模型' : 'API 模型')}</span>
-                          <select
-                            aria-label={t(modelAdapter.engine === 'dsh' ? 'DSH 模型' : 'API 模型')}
-                            value={model.model}
-                            onChange={(e) => setModel({ ...model, model: e.target.value })}
-                          >
-                            <option value="">{t('选择模型')}</option>
-                            {model.model &&
-                              !catalogOptions.some((entry) => entry.id === model.model) && (
-                                <option value={model.model}>{model.model}</option>
-                              )}
-                            {catalogOptions.map((entry) => (
-                              <option value={entry.id} key={entry.id}>
-                                {entry.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <div className="row wrap">
-                          <Button
-                            secondary
-                            disabled={catalogLoading}
-                            onClick={() => void loadModels(model.connectionId, true)}
-                          >
-                            {t(catalogLoading ? '读取模型中' : '刷新模型列表')}
-                          </Button>
-                          {catalogIssue && <small className="warning">{catalogIssue}</small>}
+                          {modelAdapter.modelCatalogManual && !catalogIssue && !catalogLoading &&
+                            <small className="muted">{t(catalog[model.connectionId]?.length === 0
+                              ? '目录为空，可手动填写模型 ID。' : '读取时会启动已配置的工作端，不发送对话。')}</small>}
                         </div>
                         <details className="advanced-settings"
                           open={Boolean(catalogIssue) || catalog[model.connectionId]?.length === 0 || undefined}>
@@ -926,6 +851,17 @@ function BackendServices({
                         )}
                       </label>
                     )}
+                    {modelAdapter?.modelCatalogManual && model.generation.enabled && (
+                      <ReasoningSelect
+                        key={JSON.stringify([model.connectionId, model.model])}
+                        label="默认思考强度"
+                        manualWorker
+                        value={model.reasoning}
+                        connectionId={model.connectionId}
+                        model={model.model || defaultModel}
+                        onChange={(reasoning) => setModel({ ...model, reasoning: reasoning as any })}
+                      />
+                    )}
                     {!modelAdapter ? (
                       <p className="warning">
                         {t('接入器已停用；配置仍保留，启用插件后可继续使用。')}
@@ -951,7 +887,7 @@ function BackendServices({
                           <details className="form-advanced">
                             <summary>{t('生成参数')}</summary>
                             <div className="form-grid">
-                              <ReasoningSelect
+                              {!modelAdapter.modelCatalogManual && <ReasoningSelect
                                 capabilitiesOnly
                                 label="思考能力"
                                 value="inherit"
@@ -960,7 +896,7 @@ function BackendServices({
                                 model={model.model}
                                 reasoningLevels={model.reasoningLevels}
                                 onChange={() => {}}
-                              />
+                              />}
                               {['api', 'pi'].includes(modelAdapter.engine) && (
                                 <label className="field">
                                   <span>{t('API 思考参数格式')}</span>
@@ -1018,7 +954,7 @@ function BackendServices({
                                   </small>
                                 </fieldset>
                               )}
-                              <ReasoningSelect
+                              {!modelAdapter.modelCatalogManual && <ReasoningSelect
                                 label="默认思考强度"
                                 value={model.reasoning}
                                 style={model.reasoningStyle}
@@ -1026,8 +962,8 @@ function BackendServices({
                                 model={model.model}
                                 reasoningLevels={model.reasoningLevels}
                                 onChange={(reasoning) => setModel({ ...model, reasoning: reasoning as any })}
-                              />
-                              <p className="muted">{t('自动适配只读取接口声明的能力；上游未提供时，请按接口文档选择参数格式。伙伴与任务可覆盖默认强度。')}</p>
+                              />}
+                              {modelAdapter.family === 'api' && <p className="muted">{t('自动适配只读取接口声明的能力；上游未提供时，请按接口文档选择参数格式。伙伴与任务可覆盖默认强度。')}</p>}
                               <details>
                                 <summary>{t('高级生成限制')}</summary>
                               {modelAdapter.engine !== 'codex' && (
@@ -1182,27 +1118,38 @@ function BackendServices({
                             />
                           </label>
                         </details>
-                        {references.length > 0 && (
+                        {places.length > 0 && (
                           <details className="form-advanced">
                             <summary>
-                              {t('使用此模型的配置')} · {references.length}
+                              {t('使用此模型的配置')} · {places.length}
                             </summary>
                             <ul>
-                              {references.map((reference) => (
-                                <li key={reference.kind + reference.id}>{reference.label}</li>
-                              ))}
+                              {places.map(place => <li key={place}>{place}</li>)}
                             </ul>
                           </details>
                         )}
                         <div className="form-actions">
                           <Button
-                            onClick={() =>
-                              act(
+                            disabled={!modelChanged && models.some(m=>m.id===model.id)}
+                            onClick={async () => {
+                              if (models.some(m=>m.id===model.id)) {
+                                let refs;
+                                try { refs=await rpc('inference.references',{id:model.id}); }
+                                catch(e){setModelFeedback({message:(e as Error).message,failed:true});return}
+                                setReferences(refs);
+                                const affected=locations(requiredRefs(refs),data,model.id);
+                                const { name: _oldName, ...before } = modelBase.current;
+                                const { name: _newName, ...after } = model;
+                                if(affected.length && !sameData(before,after) && !await confirm({title:t('修改共享模型？'),
+                                  description:<><p>{t('以下位置会同时受到影响')}</p>{usageSummary(affected)}</>}))return;
+                              }
+                              return act(
                                 async () => {
                                   setModelFeedback(undefined);
                                   try {
                                     const saved = await rpc<ModelProfile>('profiles.save', model);
                                     modelBase.current = saved;
+                                    onSaved?.(saved.id);
                                     setModel(current => sameData(current, model) ? saved : current);
                                     setModelFeedback({ message: t('模型已保存'), failed: false });
                                   } catch (error) {
@@ -1211,8 +1158,8 @@ function BackendServices({
                                   }
                                 },
                                 t('模型已保存'),
-                              )
-                            }
+                              );
+                            }}
                           >
                             {t('保存模型')}
                           </Button>
@@ -1220,29 +1167,26 @@ function BackendServices({
                             <p className={modelFeedback.failed ? 'warning' : 'muted'}
                               role={modelFeedback.failed ? 'alert' : 'status'}>{modelFeedback.message}</p>
                           )}
-                          {models.some((m) => m.id === model.id) && (
-                            <Button
-                              secondary
-                              onClick={async () => {
-                                if (
-                                  await confirm({
-                                    title: t('删除此模型配置？'),
-                                    description: t('请先解除伙伴、会话和任务对此模型的引用。'),
-                                    danger: true,
-                                    confirmLabel: t('删除模型'),
-                                  })
-                                )
-                                  await act(async () => {
-                                    await rpc('profiles.delete', { id: model.id });
-                                    pickModel(
-                                      models.find((m) => m.id !== model.id) ?? createModel(),
-                                    );
-                                  }, t('模型已删除'));
-                              }}
-                            >
-                              {t('删除模型')}
-                            </Button>
+                          {!focused && models.some(m=>m.id===model.id) && (
+                            <Button secondary onClick={async()=>{
+                              try {
+                                const refs=await rpc<typeof references>('inference.references',{id:model.id});
+                                setReferences(refs);
+                                setModelFeedback(undefined);
+                                if(deletionHint(refs,data,model.id)) return;
+                                const saved=models.find(m=>m.id===model.id)!;
+                                const removal=await confirmModelRemoval(saved,refs,confirm);
+                                if(!removal)return;
+                                await act(async()=>{
+                                  try {await rpc('profiles.delete',removal);}
+                                  catch(e){setModelFeedback({message:(e as Error).message,failed:true});throw e}
+                                  if(onDeleted)onDeleted();
+                                  else {modelBase.current=model; setTab('connections');}
+                                },t('模型已删除'));
+                              } catch(e){setModelFeedback({message:(e as Error).message,failed:true})}
+                            }}>{t('删除模型')}</Button>
                           )}
+                          {!focused && blocked && <small className="muted" role="status">{blocked}</small>}
                         </div>
                       </>
                     )}
@@ -1253,119 +1197,6 @@ function BackendServices({
           </div>
         </div>
       )}
-      {['core','local-models'].includes(owner) && (
-        <details className="card inference-runtime">
-          <summary>{t('本地模型运行状态')}</summary>
-          <div className="row wrap">
-            <Button
-              secondary
-              onClick={() =>
-                act(async () => setRuntime(await rpc('models.resources', {})), t('状态已更新'))
-              }
-            >
-              {t('刷新状态')}
-            </Button>
-            <Button
-              secondary
-              onClick={() =>
-                act(async () => {
-                  await rpc('models.release', {});
-                  setRuntime(await rpc('models.resources', {}));
-                }, t('空闲模型已释放'))
-              }
-            >
-              {t('释放空闲模型')}
-            </Button>
-            {runtime && (
-              <span>
-                {t('已加载')} {runtime.loaded}
-              </span>
-            )}
-          </div>
-          {runtime?.models.map((m: any) => (
-            <p key={m.model}>
-              {m.model} · {m.busy ? t('处理中') : t('空闲')}
-            </p>
-          ))}
-        </details>
-      )}
     </>
   );
-}
-
-export default function BackendsView(props: any) {
-  const kinds = props.data.inference.kinds ?? [
-    { id: 'core.language', label: '语言与视觉模型', capability: 'generation' },
-  ];
-  const [filter, setFilter] = useState('');
-  const [editing, setEditing] = useState<{ purpose: string; connectionId?: string; modelId?: string; fresh?: boolean; addModel?: boolean }>();
-  const [connecting, setConnecting] = useState(false);
-  if (props.embedded || (props.owner && props.owner !== 'core')) return <BackendServices {...props} />;
-  const { data } = props;
-  const models: ModelProfile[] = data.inference.models;
-  const bundled = models.some(model => isBundledEmbedding(model, data.connections));
-  const capability = (model: ModelProfile, purpose: string) =>
-    Boolean(model[purpose as keyof Pick<ModelProfile, 'generation'|'embedding'|'transcription'|'reranking'>]?.enabled);
-  const groups = new Map<string, Connection[]>();
-  for (const connection of data.connections as Connection[]) {
-    const adapter = data.inference.adapters.find((a: AdapterDescriptor) => a.id === connection.adapterId);
-    if (adapter?.workerOnly || connection.deployment === 'harness') continue;
-    if (filter && !models.some(m => m.connectionId === connection.id && capability(m, filter)) &&
-        !(adapter && connectionForPurpose(connection, adapter, models, filter as any))) continue;
-    const group = connection.serviceId ?? connection.id;
-    groups.set(group, [...(groups.get(group) ?? []), connection]);
-  }
-  const open = (purpose: string, connectionId?: string, modelId?: string, fresh = false, addModel = false) =>
-    requestNavigation(() => { setConnecting(false); setEditing({ purpose, connectionId, modelId, fresh, addModel }); });
-  const add = () => filter && filter !== 'generation' ? open(filter, undefined, undefined, true) : setConnecting(value => !value);
-  return <>
-    <div className="page-title page-title-actions"><h1>{t('模型服务')}</h1>
-      {!editing && <Button onClick={add}>{t('添加服务')}</Button>}
-    </div>
-    {editing ? <>
-      <Button secondary onClick={() => requestNavigation(() => setEditing(undefined))}>{t('返回模型总览')}</Button>
-      <BackendServices {...props} embedded purpose={editing.purpose} initialConnectionId={editing.connectionId}
-        initialModelId={editing.modelId} newService={editing.fresh} addModel={editing.addModel} />
-    </> : <>
-      <div className="page-sheets" aria-label={t('模型用途')}>
-        {[{ capability: '', label: '全部' }, ...kinds].map(entry => <button key={entry.capability}
-          aria-pressed={filter === entry.capability} className={filter === entry.capability ? 'active' : ''}
-          onClick={() => { setFilter(entry.capability); setConnecting(false); }}>{t(entry.label)}</button>)}
-      </div>
-      {connecting && <><QuickModel localRuntime={data.plugins.some((p: any) => p.id === 'local-models' && p.enabled)}
-        onReady={async modelId => { await props.act(async () => true); setConnecting(false);
-          setEditing({ purpose: 'generation', modelId }); }} />
-        <Button secondary onClick={() => open('generation', undefined, undefined, true)}>{t('其他接入器')}</Button></>}
-      {!groups.size && <p className="muted">{t('此用途还没有模型服务。')}</p>}
-      <div className="model-services-overview">{[...groups].map(([group, endpoints]) => {
-        const root = data.connections.find((c: Connection) => c.id === group) ?? endpoints[0];
-        return <section className="card" key={group}><h2>{root.name}</h2>
-          {endpoints.map(connection => {
-            const adapter = data.inference.adapters.find((a: AdapterDescriptor) => a.id === connection.adapterId);
-            const entries = models.filter(m => m.connectionId === connection.id && (!filter || capability(m, filter)));
-            const purposeFor = (m?: ModelProfile) => filter || kinds.find((k: any) => m && capability(m, k.capability))?.capability ||
-              connection.purposes?.[0] || kinds.find((k: any) => adapter?.[k.capability]?.length)?.capability || 'generation';
-            return <div key={connection.id} className="model-endpoint">
-              <div className="row between"><small>{connection.deployment === 'local' ? t('本地') : t('在线 API')}
-                {' · '}{String(connection.config.protocol ?? (adapter ? t(adapter.label) : t('当前不可用')))}</small>
-                <Button secondary disabled={!adapter} onClick={() => open(purposeFor(entries[0]), connection.id)}>{t('服务设置')}</Button>
-              </div>
-              {adapter && <details className="model-add-purpose"><summary>{t('添加模型')}</summary>
-                <div className="row wrap">{kinds.filter((k: any) => adapter[k.capability]?.length &&
-                  (!filter || k.capability === filter) && (connection.config.protocol !== 'anthropic-messages' || k.capability === 'generation'))
-                  .map((k: any) => <Button key={k.id} secondary onClick={() => open(k.capability, connection.id, undefined, false, true)}>{t(k.label)}</Button>)}</div>
-              </details>}
-              {entries.map(m => <button key={m.id} className="model-overview-row" disabled={!adapter}
-                onClick={() => open(purposeFor(m), connection.id, m.id)}>
-                <strong>{modelDisplayName(m)}</strong><small>{m.id === data.routes?.['embeddings.encode'] ? t('默认文本索引') :
-                  kinds.filter((k: any) => capability(m, k.capability)).map((k: any) => t(k.label)).join(' · ')}</small>
-              </button>)}
-            </div>;
-          })}
-        </section>;
-      })}</div>
-      {(!filter || filter === 'embedding') && !bundled && data.inference.adapters.some((a: any) => a.id === 'local-models.onnx') &&
-        <Button secondary onClick={() => props.act(() => rpc('models.restoreBundled'), t('内置模型已就绪'))}>{t('恢复内置模型')}</Button>}
-    </>}
-  </>;
 }

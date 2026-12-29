@@ -1,3 +1,4 @@
+import {useApp} from './workbench-context.ts';
 import { AppTime } from './message-time.tsx';
 import { useEffect, useState } from 'react';
 import { buildInfo, type BuildInfo } from '../../../packages/contracts/build.ts';
@@ -30,6 +31,7 @@ function BuildCard({ label, value }: { label: string; value?: BuildInfo }) {
   );
 }
 export function UpdatesView() {
+  const app=useApp();
   const [status, setStatus] = useState<any>(),
     [desktop, setDesktop] = useState<BuildInfo>(), [lifecycle, setLifecycle] = useState<any>();
   const [path, setPath] = useState(''),
@@ -204,6 +206,8 @@ export function UpdatesView() {
       {lifecycle?.state === 'waiting' && <section className="card update-actions" role="status">
         <h2>{t('正在准备安全重启')}</h2>
         <p>{t('新任务已暂停准入，等待正在执行的工作结束。')}</p>
+        {app?.data?.workSessions?.filter((row:any)=>['waiting','running'].includes(row.state)).map((row:any)=>
+          <button key={row.id} className="text-button" onClick={()=>app.openTask('automation',row.origin.type,row.origin.id,'status')}>{row.title} · {t(row.state==='waiting'?'等待确认':'执行中')}</button>)}
         {lifecycle.blockers.map((b: string) => <p key={b} className="muted">{t(b)}</p>)}
         <Button secondary onClick={() => void act(() => rpc('system.lifecycle.cancel'))}>{t('取消重启')}</Button>
       </section>}

@@ -16,18 +16,22 @@ Choose the reasoning payload format explicitly: none, `reasoning_effort`, or `en
 
 ## Embedded Pi
 
-Echo embeds `@earendil-works/pi-agent-core` and `pi-ai`, not the coding CLI or its home scanning/configuration. It uses the same user-supplied API/model and Echo's canonical recent context. Read tools come from the operation registry and are permission-filtered. Tool iterations and output are bounded; tools requiring ungranted write capabilities are unavailable.
+Echo uses Pi Durable and Pi AI for the main conversation and built-in worker turns.
+The model adapter receives the current binding, the authorized registry projection,
+and the ordered Echo transcript. Tool calls are not replay-safe by default.
+The optional coding toolkit contributes filesystem tools; it does not start the coding CLI.
+Auxiliary inference has no tools. Retries follow the runtime default, with no nested
+provider retry loop. An already published stream or ambiguous side effect is not replayed.
 
-Pi Agent Core is the main conversation runtime. Both API and Embedded Pi model
-resources execute main conversations through it. Auxiliary generation calls disable
-tools. The optional `@echo/worker-codex` and `@echo/worker-dsh` plugins register
-Worker-only adapters: they cannot become a companion's main model, observation or recall
-route. They can execute a configured delegation or an explicitly selected Review
-Worker. Review defaults to Pi, including when its model uses an API connection.
-Each external Review packet uses an isolated host session with supplied frozen
-materials, no main-conversation binding and no inherited Echo tool principal.
-Disabling a Worker plugin revokes its adapter and cancels its in-flight host calls.
-Credentials and histories stay isolated from the user's existing external harnesses.
+The reusable dispatch adapter owns background tickets in a separate SQLite file in
+the runtime directory. Only task and attempt IDs are scheduled. Actual inputs, grants,
+results, conversation entries and delivery receipts remain in Echo's database.
+On restart the owner rechecks queued attempts. A started attempt without an observed
+result must be reconciled. Restoring a backup does not implicitly replay queue tickets.
+
+Codex, DSH, Antigravity and custom workers use their own sessions. Echo owns the assignment,
+not the host's internal tool loop. A task requiring internal registry tools, such as
+memory review, must use an executor that can provide those tools.
 
 Within an explicitly selected project, Pi exposes its native `read`, `grep`, `find`
 and `ls` tools. `edit`, `write` and the platform shell require write opt-in and an
@@ -35,50 +39,14 @@ exact per-call workbench approval. File paths are canonicalized and checked agai
 the project boundary; a shell is powerful and is never described as a filesystem
 sandbox. The conversation inspector lists the actual permission-filtered tools.
 
-## Codex App Server
+## External workers
 
-Reasoning options come from the host's `model/list` catalog rather than a fixed model-name table. An observation request for `off` uses `none` when supported, otherwise the lowest advertised effort; the actual model/requested/selected effort is recorded in the run's execution metadata. An inherited ordinary turn explicitly restores the model's default effort, avoiding a previous observation turn's setting leaking into later chat. Unsupported explicit effort choices fail before submitting a turn. Provider failure details are retained and credential-like fragments are redacted; failed turns are not replayed automatically. See the official [model catalog contract](https://learn.chatgpt.com/docs/app-server#models).
+Codex, DeepSeek Harness, Antigravity and custom workers share the ACP stdio execution path. Codex uses the bundled codex-acp adapter with an installed Codex executable and a per-connection login directory. DSH uses its ACP profile and an isolated DSH home. Antigravity uses the local CLI login and fixed sandbox arguments. Use a custom worker for other programs or custom arguments.
 
-Use the official `codex` executable with the single argument `app-server`. On Windows select an actual `.exe`, not an unquoted shell command. Echo launches it without a shell and identifies itself with `initialize`.
+In **Settings → Workers**, connect a worker once to let scheduled and delegated tasks start that configuration on this device. **Manual only** keeps it out of unattended use. A model change on the same connection needs no new launch decision; a different program, arguments or configured directory does. Testing a connection starts the program once without authorizing future launches. Launch choices stay on this device and do not grant access to files, terminals, tools or message delivery.
 
-The connection editor supplies the default App Server command. Add a model from the connection's `model/list` catalog, or enter an ID under the advanced settings. The optional Codex context limit is passed on start/resume of Echo's native session. Echo's own prompt budget is a separate model setting. Custom launch arguments are edited one per line under Advanced launch settings.
+Echo negotiates capabilities at launch, prefers session/resume to avoid replay, and accepts session/load when necessary. No model call is made by a connection probe. Check an actual turn separately. Echo does not inject a public MCP endpoint; its local CLI is available for explicit requests. Existing SDK records remain readable; an SDK conversation without a confirmed ACP mapping must be continued as a separate task. Never replay unfinished requests automatically.
 
-Each connection uses `harnesses/codex/<connection-id>` under Echo's data directory as both `CODEX_HOME` and `CODEX_SQLITE_HOME`. Inherited Codex overrides are removed from this child environment. Existing user configuration and sessions are not copied automatically. The backend UI can read login status, open an official ChatGPT login URL, or cancel that login. Echo does not extract desktop credentials. A user may separately provision their own isolated official login cache using the provider's documented headless setup; never include it in a project or release.
+For a custom worker, open **Settings → Workers → Change model**. **Load worker models** starts the configured program to read the ACP catalog without sending a prompt. Choose the worker default or select a model, then optionally load that model’s reasoning levels. Model IDs in ACP can differ from CLI aliases that include an effort suffix. For hosts without a discoverable catalog, you can still enter a model ID manually. The worker must confirm an explicit selection before Echo sends the task.
 
-The adapter uses public thread start/resume/read/archive APIs, native history insertion, turn start/completion, interruption, and native result inspection. Imported assistant records stay assistant records. Application-triggered turns use standalone application tool output rather than pretending to be human speech. Repeated persona/recall context is fenced by persisted context IDs.
-
-Manual conversation turns default to a read-only sandbox and deny requests for additional approval. For companion-managed chats, configure the backend and optional project folder/permissions in Edit Companion → Runtime → Workspace and permissions. Worker templates own their settings; group members inherit the companion. Independent core chats retain Conversation Settings. Tool and approval requests are scoped to their originating turn and still appear in the workbench. The workbench supports one-time command, file and permission decisions and native structured questions. It does not issue durable access grants. Background turns do not wait for workbench input.
-
-An idle Codex host is released after two minutes and reopened lazily; its managed native session remains resumable. Active requests are reference-counted and cannot be closed by the idle timer. The official interactive login gets a longer grace period. This avoids keeping a full external inference host resident beside the native avatar between interactions.
-
-Echo's binding stores an adapter-owned logical session ID. History seeds are durable before the first native turn; the actual Codex thread is created lazily. A newly created, still-loaded thread is used directly rather than resumed from a rollout file that does not yet exist. An unadmitted seed can be rebuilt after restart; once a turn may have been admitted, loss of its native state is an inspection problem and never an automatic new-thread replay.
-
-Official protocol reference: https://learn.chatgpt.com/docs/app-server
-
-## DSH SDK
-
-Use the official DSH CLI with the full `sdk` profile for project work. If the installation provides only a Windows `.cmd` wrapper, select Node's executable and pass the official installed `@deepseek-ai/dsh/lib/bin.js` path, `--profile`, and `sdk` as separate arguments. The frontend stores arguments as an array. The older `sdk-minimal` profile has an unrestricted native shell; its underlying access cannot be reduced by denying interactive requests in Echo.
-
-For a desktop-only installation with the CLI inside `app.asar`, select the installed DeepSeek Harness executable and pass `--expose-internals`, the installed `app.asar/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js` path, `--profile`, and `sdk`. Echo scopes Electron's Node mode to that SDK child. The full DSH profile controls file and shell sandboxing; Echo chooses whether to surface its approval requests in the workbench. The SDK can also send structured questions and plan-review choices.
-
-Echo uses `harnesses/dsh/<connection-id>/<session-id>` as `DSH_HOME`. Every active turn starts an isolated SDK runtime, initializes its selected provider/model/reasoning, resumes the same persisted session when present, waits for native completion, and shuts the runtime down. This enables per-run reasoning without mutating another conversation or keeping an idle DSH process alive.
-
-For a custom API, Provider ID is a user-chosen route name: `custom`, `custom-relay` and `openai` are all valid. The API protocol, Base URL, credential and model determine the connection. Echo registers that name in its own isolated SDK profile; users do not need to register it in their desktop DSH configuration. Select Chat Completions, Responses or Messages to match the upstream endpoint.
-
-Custom routes use the official `@deepseek-ai/dsh-llm-pi-ai` plugin, installed through DSH's plugin manager at the running CLI's exact product version. Dependency build scripts for Google GenAI and protobufjs are explicitly disabled. An invocation patch loads Echo's adapter instance even when the selected SDK template omits it, and disables an optional bundled instance to avoid duplicate provider registration. This touches only Echo's isolated profile; it does not patch the installed DSH application or the user's DSH profile. An updated DSH CLI selects its matching adapter version on the next setup. Future upstream protocol changes may still require adaptation.
-
-`deepseek-official` selects the bundled official provider. It uses its Messages API base URL (`https://api.deepseek.com/anthropic`), not the OpenAI-compatible `/v1` path. Echo normalizes the known official host when an old `/v1` value is present and leaves custom endpoints untouched. Keys are supplied only to the SDK child environment. The SDK profile can have different native API wire formats from the direct OpenAI-compatible backend; Echo communicates with DSH through its SDK protocol. `xhigh` maps to DSH's supported `high`; it is not forwarded as an unsupported effort ID.
-
-The SDK accepts prompts and does not expose arbitrary native assistant-history insertion. Echo supplies an attributed history/context capsule while keeping the canonical companion/source record in Echo. Native sessions remain in the isolated home when detached. Unknown writes and model failures are not represented as delivered replies.
-
-Official protocol source: https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/sdk/protocol
-
-## Capability boundaries
-
-Echo intersects application-level tool limits with per-companion grants before exposing tools to a managed conversation. DSH receives a short-lived, conversation-bound MCP credential. Codex receives the same authorized operations through its app-server `dynamicTools` contract, bound to the thread at creation and dispatched back through the trusted conversation identity. A changed tool grant archives the prior Codex thread and starts a replacement with Echo's saved history. Pi applies the same permission intersection directly to its in-process tool list; read mode exposes only read operations and ask mode requests approval before writes.
-
-The per-conversation project folder is separate from Echo's MCP scopes. Codex and DSH use their own native tools for project work. Embedded Pi can list and read files within that folder. Opting in to edits adds exact text replacements and file creation, each requiring confirmation and using revision checks. A separate terminal opt-in adds the official Pi coding tool, requires interactive approval for each command, and runs with the local user's authority; its working folder is not an OS sandbox.
-
-External Harnesses must be installed and authenticated by their supported mechanisms. The main application, generic model APIs and optional embedded agent are independently usable. Echo does not turn one subscription into an undocumented universal API.
-
-The installer does not configure existing Harnesses, add hooks to normal chats, or import existing histories. Managed Echo conversations use dedicated native sessions. Model-side token caches, compaction and tools retain backend-specific behavior; Echo's own record is the portable source.
+For files and commands, use the worker's native controls. ACP is a transport, not an operating-system sandbox. The built-in worker retains its own scoped tools and checks. Plugin authors register application operations once. CLI projections, companion lookups and UI pages are separate consumers.

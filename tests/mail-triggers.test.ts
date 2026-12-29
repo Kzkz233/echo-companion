@@ -334,7 +334,7 @@ test('shared reminder rules use the first match, and task subscriptions respect 
   );
   assert.equal(batches[0].items[0].reminder, undefined);
 
-  const scoped = { kind: 'mcp' as const, permissions: new Set(['*']), personaId: 'reader' };
+  const scoped = { kind: 'agent' as const, permissions: new Set(['*']), personaId: 'reader' };
   assert.equal((await app.registry.call('mail.list', {}, scoped)).messages.length, 0);
   assert.equal((await app.materials.entries.get('mail.source')!.read('reader')).length, 0);
   app.store.put('character-settings.mail', 'reader', { accountIds: [account.id] });

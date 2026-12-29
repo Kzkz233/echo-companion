@@ -39,7 +39,7 @@ export function installCoreInference(
     invariant(new Set(rows.map((row) => row.index)).size === rows.length && rows.every((row) => row.index < documents.length), 'rerank_output', '重排结果包含无效编号');
     return rows;
   });
-  registerInferenceAdapters(caps.forOwner(owner, () => {}), backends, ['api', 'pi'], 'core');
+  registerInferenceAdapters(caps.forOwner(owner, () => {}), backends, ['api', 'pi'], { id: 'core', name: 'OpenAI-compatible API' });
   // A pending provider consumes no resources; Embeddings owns the task contract.
   caps.provide(owner, 'embeddings.encode@1', 'core.api', 'API embeddings', async (v, signal) => {
     invariant(v.profile.kind === 'api', 'adapter_mismatch', '此向量接口仅接受 API 连接');
@@ -49,13 +49,19 @@ export function installCoreInference(
       v.inputs.map((i: any) => i.content.map((p: any) => p.text).join('\n')), signal) };
   });
 }
+export type WorkerCatalog = {
+  command?: string;
+  fixedArgs?: string[];
+  launchPresets?: AdapterDescriptor['launchPresets'];
+  defaultModel?: string;
+};
 export function registerInferenceAdapters(
   caps: ReturnType<Capabilities['forOwner']>, backends: Map<string, Backend>,
-  kinds: string[], namespace: string,
+  kinds: string[], owner: { id: string; name: string }, worker: WorkerCatalog = {},
 ) {
   const common = { endpoint: z.string().default(''), apiKeyRef: z.string().default('') };
   for (const kind of kinds) {
-    const providerId = namespace === 'core' ? 'core.' + kind : namespace + '.provider';
+    const providerId = owner.id === 'core' ? 'core.' + kind : owner.id + '.provider';
     const protocolField = {
       key: 'protocol',
       label: 'API 协议',
@@ -77,10 +83,9 @@ export function registerInferenceAdapters(
       : z
               .object({
                 ...(kind === 'dsh' ? common : {}),
-                command: kind === 'acp' ? z.string().trim().min(1) : z.string().default(kind === 'codex' ? 'codex' : 'dsh'),
-                args: z
-                  .array(z.string())
-                  .default(kind === 'codex' ? ['app-server'] : kind === 'dsh' ? ['--profile', 'sdk'] : []),
+                command: worker.command ? z.string().trim().min(1).default(worker.command) : z.string().trim().min(1),
+                args: worker.fixedArgs ? z.array(z.string()).length(worker.fixedArgs.length).default(worker.fixedArgs)
+                  : z.array(z.string()).default(kind === 'dsh' ? ['--profile', 'acp'] : []),
                 cwd: z.string().default(''),
                 ...(kind === 'dsh'
                   ? {
@@ -107,7 +112,7 @@ export function registerInferenceAdapters(
       ...(!isApi
         ? [
             { key: 'command', label: '可执行程序', type: 'path', pathMode: 'file' },
-            { key: 'args', label: '启动参数（每行一个）', type: 'string-list' },
+            ...(worker.fixedArgs ? [] : [{ key: 'args', label: '启动参数（每行一个）', type: 'string-list' }]),
             { key: 'cwd', label: '专用工作目录', type: 'path', pathMode: 'directory' },
           ]
         : []),
@@ -133,18 +138,12 @@ export function registerInferenceAdapters(
     const descriptor: AdapterDescriptor = {
       id: providerId,
       engine: kind,
-      label:
-        kind === 'api'
-          ? 'OpenAI-compatible API'
-          : kind === 'pi'
-            ? 'OpenAI-compatible API'
-            : kind === 'codex'
-              ? 'Codex App Server'
-              : kind === 'dsh' ? 'DeepSeek Harness SDK' : 'ACP · stdio',
+      label: owner.name,
       family: ['api', 'pi'].includes(kind) ? 'api' : 'harness',
       mutableModelOptions: ['api', 'pi'].includes(kind) ? ['contextWindowTokens', 'maxTokensField'] : [],
       workerOnly: !isApi,
-      ...(kind==='acp' && {interactiveOnly:true}),
+      sessionTools:!isApi,
+      ...(!isApi && {modelCatalogManual:true,launchPresets:worker.launchPresets,defaultModel:worker.defaultModel}),
       sessionBackend: true,
       connectionSchema: z.toJSONSchema(connectionSchema),
       modelSchema: z.toJSONSchema(z.object(kind === 'codex' ? { contextWindowTokens: z.number().int().min(8000).max(2000000).optional() } :
@@ -159,7 +158,7 @@ export function registerInferenceAdapters(
       generation: ['text', 'image'],
       embedding: kind === 'api' ? ['text'] : [],
       ...(isApi && { generationProvider: providerId }),
-      ...(kind !== 'acp' && {modelCatalogProvider: providerId}),
+      modelCatalogProvider: providerId,
       ...(isApi && { modelCatalogScope: 'connection' as const }),
       ...(kind === 'api' ? { embeddingProvider: 'core.api', reranking: ['text'] as const as any, rerankingProvider: 'core.api' } : {}),
     };
@@ -169,7 +168,7 @@ export function registerInferenceAdapters(
       descriptor.label,
       () => descriptor,
     );
-    if(kind !== 'acp') caps.provide(
+    caps.provide(
       'core.inference.models@1',
       descriptor.id,
       descriptor.label,

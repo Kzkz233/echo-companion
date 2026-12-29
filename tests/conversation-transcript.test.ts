@@ -79,7 +79,7 @@ async function fixture(t: TestContext, protocol: string, next: (body: any, step:
     const status=app.registry.list({kind:'internal',permissions:new Set(['*'])},true).find(op=>op.name==='delegation.status')!;
     assert(status);
     Object.assign(status,{ description: 'Synthetic status tool',
-      permission: 'fixture.read', mcp: true, input: z.object({ part: z.number().optional() }), output: z.string(),
+      permission: 'fixture.read', agentTool: true, input: z.object({ part: z.number().optional() }), output: z.string(),
       run: ({ part }:{part?:number}) => {
         reads++;
         committedBeforeExecution = app.store.modelMessages(chat.id).some(message =>
@@ -204,7 +204,7 @@ test('Pi child work sessions keep native history while task authority and availa
   const protocol = 'openai-completions';
   const f = await fixture(t, protocol, (body, step) => {
     if (step > 1) assert(JSON.stringify(body.messages).includes('EVIDENCE_SENTINEL_7429'));
-    if (step === 3) assert(!body.tools.some((tool: any) => tool.function.name === 'delegation_status'));
+    if (step === 3) assert(!(body.tools ?? []).some((tool: any) => tool.function.name === 'delegation_status'));
     return step === 1 ? answer(protocol, step, 'delegation_status') : answer(protocol, step, undefined, {}, 'Task finished');
   });
   const work = f.app.router.workSessions.register({ id: 'synthetic-review', title: 'Synthetic Review worker',

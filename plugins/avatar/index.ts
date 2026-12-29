@@ -149,7 +149,7 @@ export function avatarPlugin(
         description: '读取可注册的桌宠状态',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({ personaId: id.optional() }),
         output: z.unknown(),
         run: ({ personaId }) => avatarStates(ctx, personaId),
@@ -159,7 +159,7 @@ export function avatarPlugin(
         description: '通知桌宠重新读取活动状态',
         owner: 'avatar',
         permission: 'avatar.state',
-        mcp: false,
+        agentTool: false,
         input: z.object({}),
         output: z.unknown(),
         run: () => native.refreshActivity(),
@@ -169,7 +169,7 @@ export function avatarPlugin(
         description: '读取伙伴的桌宠设置',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({ personaId: id }),
         output: avatarConfigSchema,
         run: ({ personaId }) => roleAvatar(store, personaId),
@@ -179,7 +179,7 @@ export function avatarPlugin(
         description: '列出伙伴帧素材中的动作',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({ personaId: id }),
         output: z.array(z.string()),
         run: async ({ personaId }) => {
@@ -213,7 +213,7 @@ export function avatarPlugin(
         description: '保存当前伙伴的桌宠配置；其他伙伴的桌宠保持独立',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({
           personaId: id,
           patch: z.object({
@@ -241,7 +241,7 @@ export function avatarPlugin(
         description: '临时显示或收起所有已配置桌宠，不改变伙伴启用和桌宠配置',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({ visible: z.boolean() }),
         output: z.object({ visible: z.boolean() }),
         run: async ({ visible }) => {
@@ -255,7 +255,7 @@ export function avatarPlugin(
         description: '已导入的桌宠素材',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({}),
         output: z.array(frameMaterialSchema),
         run: () => store.documents<any>('avatar-assets').filter(asset=>!asset.retired),
@@ -265,7 +265,7 @@ export function avatarPlugin(
         description: '选择已导入或内置帧动画素材',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({ id: z.string().default(''), personaId: id.optional() }),
         output: z.object({ selected: z.string(), kind: z.literal('frames') }),
         run: (v) => {
@@ -287,7 +287,7 @@ export function avatarPlugin(
         description: '本地导入图片、PNG 帧序列或 ZIP 图集',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({
           source: z.string().min(1),
           name: z.string().max(160).optional(),
@@ -470,7 +470,7 @@ export function avatarPlugin(
         description: '读取已注册渲染器的素材管理方式',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({}),
         output: z.array(z.unknown()),
         run: async () =>
@@ -494,7 +494,7 @@ export function avatarPlugin(
         description: '读取所选渲染器的动画与状态映射',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({ renderer: z.string(), personaId: id.optional() }),
         output: z.object({
           clips: z.array(z.string()),
@@ -591,7 +591,7 @@ export function avatarPlugin(
         description: '原生呈现与气泡状态',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({ personaId: id.optional() }),
         output: z.unknown(),
         run: ({ personaId }) => native.status(personaId),
@@ -601,7 +601,7 @@ export function avatarPlugin(
         description: '停靠右下角',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({}),
         output: z.unknown(),
         run: async () => {
@@ -614,7 +614,7 @@ export function avatarPlugin(
         description: '领取尚未展示的气泡',
         owner: 'avatar',
         permission: 'avatar.read',
-        mcp: false,
+        agentTool: false,
         input: z.object({}),
         output: z.any(),
         run: () =>
@@ -625,7 +625,7 @@ export function avatarPlugin(
         description: '原子领取一条待展示气泡',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({ claimId: id }),
         output: z.any(),
         run: (v) =>
@@ -655,7 +655,7 @@ export function avatarPlugin(
         description: '记录气泡真实显示回执',
         owner: 'avatar',
         permission: 'avatar.write',
-        mcp: false,
+        agentTool: false,
         input: z.object({ id, claimId: id, state: z.enum(['shown', 'dismissed']) }),
         output: z.any(),
         run: (v) => {

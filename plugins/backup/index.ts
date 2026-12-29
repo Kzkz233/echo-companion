@@ -1,16 +1,18 @@
 import packageManifest from './echo-plugin.json' with { type: 'json' };
 import { defineManifest } from '../../packages/kernel/registry.ts';
 import { mkdir, readdir, readFile, lstat, rm, rename, realpath } from 'node:fs/promises';
-import { resolve, join, relative } from 'node:path';
+import { restoredIdentity, stageRestoredCopy, storageMigrationStatus } from '../../packages/kernel/storage.ts';
+import { resolve, join, relative, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { invariant } from '../../packages/contracts/index.ts';
+import { invariant, SafeTaskFailure } from '../../packages/contracts/index.ts';
 import { Store } from '../../packages/kernel/store.ts';
 import { workerTask } from '../../packages/kernel/worker-task.ts';
 import type { Plugin } from '../../packages/kernel/registry.ts';
 import { operations } from '../shared.ts';
 const config = z.object({
   directory: z.string().default(''),
+  packed: z.boolean().default(false),
   keep: z.number().int().min(1).max(365).default(7),
 });
 const name = /^echo-backup-[\dT.-]+Z-[\w-]+$/;
@@ -19,7 +21,7 @@ export class Backups {
   constructor(
     readonly store: Store,
     readonly root: string,
-    readonly portableOwners:()=>import('./portable-assets.ts').OwnerPaths[]=()=>[],
+    readonly portableOwners: () => import('./portable-assets.ts').OwnerPaths[] = () => [],
   ) {}
   config() {
     return config.parse(this.store.get('backup.config', {}));
@@ -39,14 +41,21 @@ export class Backups {
         this.root,
         'backup-worker',
         'plugins/backup/backup-worker.ts',
-        { database: this.store.path, destination: temp, owners:this.portableOwners() },
+        {
+          database: this.store.path,
+          destination: temp,
+          packed: c.packed,
+          owners: this.portableOwners(),
+        },
         signal,
-        600000,
+        3600000,
       );
+      await this.inspect(temp, signal);
       signal.throwIfAborted();
       await rename(temp, destination);
       const completed = { ...result, directory: destination, at: new Date().toISOString() };
       this.store.set('backup.last', completed);
+      this.store.set('backup.failure', '');
       const entries = (await readdir(base))
         .filter((p) => name.test(p))
         .sort()
@@ -57,10 +66,23 @@ export class Backups {
         const info = await lstat(path);
         if (info.isDirectory() && !info.isSymbolicLink()) {
           const m = JSON.parse(await readFile(join(path, 'manifest.json'), 'utf8'));
-          if (['echo-backup-v1','echo-backup-v2'].includes(m.format)) await rm(path, { recursive: true });
+          if (['echo-backup-v1', 'echo-backup-v2'].includes(m.format))
+            await rm(path, { recursive: true });
         }
       }
       return completed;
+    } catch (error) {
+      // A new backup publishes a distinct snapshot. Another scheduled slot can
+      // never repeat an external write or overwrite a previous snapshot.
+      const detail = error instanceof Error ? error.message : '备份未完成';
+      const failure = new SafeTaskFailure(
+        'backup_failed',
+        /ENOSPC/i.test(detail)
+          ? '备份空间不足，请释放空间或更换备份目录。下次仍将按计划执行。'
+          : detail,
+      );
+      this.store.set('backup.failure', failure.message);
+      throw failure;
     } finally {
       this.busy = false;
     }
@@ -72,7 +94,7 @@ export class Backups {
       'plugins/backup/restore-worker.ts',
       { directory },
       signal,
-      600000,
+      3600000,
     );
   }
   async restore(directory: string, target: string, signal: AbortSignal, migrate = false) {
@@ -82,7 +104,7 @@ export class Backups {
       'plugins/backup/restore-worker.ts',
       { directory, target, migrate },
       signal,
-      600000,
+      3600000,
     );
   }
   plugin(): Plugin {
@@ -91,9 +113,18 @@ export class Backups {
       manifest: defineManifest(packageManifest),
       activate: (ctx) => {
         const op = operations(ctx, 'backup');
-        op('status', '备份状态', z.object({}), 'backup.read', () => ({
+        const dataRoot=dirname(this.store.path);
+        let verified:Awaited<ReturnType<typeof restoredIdentity>>|undefined;
+        op('useRestored','登记下次启动打开已验证的副本',z.object({destination:z.string(),confirmed:z.literal(true)}),
+          'backup.write',async(v,_s,caller)=>{
+            invariant(caller.kind==='ui'&&verified&&verified.destination===v.destination,'restore_target','请先在本机恢复并确认副本。');
+            return stageRestoredCopy(dataRoot,verified);
+          },false);
+        op('status', '备份状态', z.object({}), 'backup.read', async () => ({
+          dataRoot, migration:await storageMigrationStatus(dataRoot), verified:verified?.destination,
           busy: this.busy,
           last: this.store.get('backup.last', null),
+          failure: this.store.get('backup.failure', ''),
         }));
         op('run', '生成完整备份', z.object({}), 'backup.write', (_v, s) => this.run(s), false);
         op(
@@ -107,11 +138,21 @@ export class Backups {
         op(
           'restore',
           '恢复到新的空数据目录；自动功能保持关闭',
-          z.object({ directory: z.string(), target: z.string(), confirmed: z.literal(true), migrate:z.boolean().default(false) }),
+          z.object({
+            directory: z.string(),
+            target: z.string(),
+            confirmed: z.literal(true),
+            migrate: z.boolean().default(false),
+          }),
           'backup.write',
-          (v, s) => this.restore(v.directory, v.target, s, v.migrate),
+          async (v, s,caller) => {
+            const result=await this.restore(v.directory, v.target, s, v.migrate);
+            if(caller.kind==='ui') verified=await restoredIdentity(result.directory);
+            return result;
+          },
           false,
         );
+        ctx.capabilities.provide('scheduler.independent-slots@1','backup.run','Echo 完整备份',()=>true);
         ctx.capabilities.provide('scheduler.handlers@1', 'backup.run', 'Echo 完整备份', (_v, s) =>
           this.run(s),
         );

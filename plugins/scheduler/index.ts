@@ -31,11 +31,17 @@ type Execution = {
   provider: string;
   slot: number;
   state: 'running' | 'succeeded' | 'failed' | 'unknown';
+  futureReleased?: boolean;
+  resolvedAt?: string;
   startedAt: string;
   finishedAt?: string;
   result?: unknown;
   error?: string;
 };
+function wasResolved(run?: Execution) {
+  // Older checked-and-closed receipts predate the structured timestamp.
+  return !!run?.resolvedAt || run?.error === '使用者已核对并结束；未重放。';
+}
 export class Scheduler {
   private ctx?: PluginContext;
   private running = new Set<string>();
@@ -81,7 +87,22 @@ export class Scheduler {
         .filter((p) => p.state === 'active')
         .map((p) => p.id),
     );
-    for (const j of this.jobs())
+    // A provider may declare that a later, distinct slot is independent.
+    // Preserve the unresolved receipt, never replay its input.
+    const independent=new Set(this.ctx.capabilities.list('scheduler.independent-slots@1')
+      .filter(p=>p.state==='active').map(p=>p.id));
+    for (const j of this.jobs()) {
+      if(j.blocked && available.has(j.provider)&&independent.has(j.provider)){
+        const previous=this.store.document<Execution>('scheduler-runs',j.blocked);
+        if(previous?.state==='unknown'&&previous.provider===j.provider&&previous.jobId===j.id){
+          this.store.transaction(()=>{
+            this.store.put('scheduler-runs',previous.id,{...previous,futureReleased:true});
+            j.blocked=undefined;
+            j.nextAt=this.next(j);
+            this.store.put('scheduler-jobs',j.id,j);
+          });
+        }
+      }
       if (j.enabled && !j.blocked && available.has(j.provider) && !this.running.has(j.id)) {
         const nextAt = j.nextAt ?? this.next(j);
         this.store.put('scheduler-jobs', j.id, { ...j, nextAt });
@@ -90,6 +111,7 @@ export class Scheduler {
           this.clock.at('scheduler.' + j.id, nextAt, () => this.due(j.id, nextAt)),
         );
       }
+    }
   }
   private async due(id: string, first: number) {
     const job = this.store.document<Job>('scheduler-jobs', id);
@@ -181,6 +203,11 @@ export class Scheduler {
       activate: (ctx) => {
         this.ctx = ctx;
         ctx.capabilities.define({
+          id:'scheduler.independent-slots@1',description:'后续周期独立，不重放未知结果',
+          providePermission:'scheduler.contribute',consumePermission:'scheduler.execute',
+          input:z.object({}),output:z.literal(true)
+        });
+        ctx.capabilities.define({
           id: 'scheduler.handlers@1',
           description: '业务插件可提供的任务处理器',
           input: z.object({
@@ -220,15 +247,24 @@ export class Scheduler {
           return jobs.map((job) => {
               const row = this.store.db.prepare("SELECT data FROM documents WHERE namespace='scheduler-runs' AND json_extract(data,'$.jobId')=? ORDER BY json_extract(data,'$.startedAt') DESC LIMIT 1").get(job.id) as {data:string} | undefined;
               const latest = row && JSON.parse(row.data) as Execution;
+              const closed = wasResolved(latest);
               const accountId = (job.input as { accountId?: string } | undefined)?.accountId;
+              const account=accounts.find(a=>a.id===accountId);
+              const alias=account?.name?.trim();
+              const generated=mail && /^Mail metadata:\s*/i.test(job.name);
+              const detail=alias?.toLowerCase()==='gmail'?'Gmail':alias?.toLowerCase()==='qq'?'QQ':alias;
+              const display=generated?{label:'邮件同步',detail}:
+                job.provider.startsWith('backup.')&&job.name==='Private data backup'?{label:'自动备份'}:undefined;
               return {
-                id: job.id, name: job.name, enabled: job.enabled,
+                id: job.id, name: job.name, enabled: job.enabled, display,
                 state: (this.running.has(job.id) ? 'running' : job.blocked ? 'failed' :
                   !job.enabled ? 'paused' : !providers.some((p) => p.id === job.provider) ? 'unavailable' :
-                  latest?.state === 'failed' ? 'failed' : 'waiting') as import('../../packages/kernel/automation.ts').AutomationItem['state'],
-                subject: mail ? accounts.find((a) => a.id === accountId)?.name ?? accountId : job.provider,
+                  'waiting') as import('../../packages/kernel/automation.ts').AutomationItem['state'],
+                subject: display?undefined:mail?detail:providers.find(p=>p.id===job.provider)?.label,
                 nextAt: job.enabled && !job.blocked ? job.nextAt : undefined,
                 lastAt: latest?.finishedAt,
+                needsReconciliation: Boolean(job.blocked),
+                lastFailedExecutionAt: latest?.state==='failed'&&!closed?latest.finishedAt:undefined,
                 settings: { ...job, missedPolicy: job.missedPolicy ?? 'once', validMinutes: job.validMinutes ?? 60, ...(mail ? { accountId } : {}) },
               };
             });
@@ -265,7 +301,8 @@ export class Scheduler {
         const op = operations(ctx, 'scheduler');
         op('list', '任务和执行记录', z.object({ before: id.optional(), limit: z.number().int().min(1).max(500).default(500) }), 'scheduler.read', (v) => ({
           jobs: this.jobs(),
-          runs: this.store.documentHistory('scheduler-runs', 'startedAt', v.limit, v.before),
+          runs: this.store.documentHistory<Execution>('scheduler-runs', 'startedAt', v.limit, v.before)
+            .map(run=>({...run,reconciled:wasResolved(run)})),
           providers: ctx.capabilities.list('scheduler.handlers@1'),
         }));
         op(
@@ -297,11 +334,12 @@ export class Scheduler {
             this.store.put('scheduler-runs', v.id, {
               ...e,
               state: 'failed',
+              resolvedAt: new Date().toISOString(),
               error: '使用者已核对并结束；未重放。',
             });
             setOccurrenceExecution(this.store, e.provider === 'mail.sync' ? 'scheduler.mail' : 'scheduler.timed', e.jobId, e.slot, 'failed');
             const j = this.store.document<Job>('scheduler-jobs', e.jobId);
-            if (j)
+            if (j && j.blocked===v.id)
               this.store.put('scheduler-jobs', j.id, {
                 ...j,
                 blocked: undefined,
@@ -313,7 +351,7 @@ export class Scheduler {
           false,
         );
         for (const e of this.store.documents<Execution>('scheduler-runs'))
-          if (e.state === 'unknown') {
+          if (e.state === 'unknown'&&!e.futureReleased) {
             const j = this.store.document<Job>('scheduler-jobs', e.jobId);
             if (j) this.store.put('scheduler-jobs', j.id, { ...j, blocked: e.id });
           }

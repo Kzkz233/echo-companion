@@ -89,7 +89,7 @@ export class Embeddings {
           owner: 'embeddings',
           description: '使用已配置模型生成向量表示',
           permission: 'embeddings.use',
-          mcp: false,
+          agentTool: false,
           input: z.object({
             modelId: z.string(),
             inputs: z.array(embeddingItem).min(1).max(256),

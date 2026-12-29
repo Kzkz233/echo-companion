@@ -18,13 +18,13 @@ export function mailAccounts(store: Store, personaId?: string) {
 }
 
 export function mailCallerAccounts(store: Store, caller: Caller) {
-  if (caller.kind !== 'mcp') return mailAccounts(store);
+  if (caller.kind !== 'agent') return mailAccounts(store);
   if (!caller.personaId || !characterEnabled(store, caller.personaId, 'mail')) return [];
   return mailAccounts(store, caller.personaId);
 }
 
 export function requireMailbox(store: Store, caller: Caller, accountId?: string) {
-  if (caller.kind !== 'mcp') return;
+  if (caller.kind !== 'agent') return;
   invariant(
     mailCallerAccounts(store, caller).some((account) => account.id === accountId),
     'mail_scope',

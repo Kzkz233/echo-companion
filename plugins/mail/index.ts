@@ -1,3 +1,7 @@
+import {mailParts,readBody,exportAttachments,exportInput} from './attachments.ts';
+import {revealFolder} from '../../packages/kernel/attachments.ts';
+import type {Caller} from '../../packages/kernel/registry.ts';
+import {join,dirname} from 'node:path';
 import { characterEnabled, characterFeature } from '../../packages/kernel/characters.ts';
 import { Events } from '../../packages/kernel/events.ts';
 import packageManifest from './echo-plugin.json' with { type: 'json' };
@@ -48,7 +52,8 @@ type Mail = {
   seenAt: string;
   size: number;
   text?: string;
-  attachments?: { name: string; bytes: number; type: string }[];
+  attachments?: { part?:string; name: string; bytes: number; type: string }[];
+  bodyOmitted?:boolean;
   flags?: string[];
   removedAt?: string;
 };
@@ -193,7 +198,7 @@ export class Mailbox {
           signal.throwIfAborted();
           const m = await c.fetchOne(
             uid,
-            { uid: true, envelope: true, size: true, flags: true },
+            { uid: true, envelope: true, size: true, flags: true, bodyStructure:true },
             { uid: true },
           );
           if (!m) continue;
@@ -217,6 +222,7 @@ export class Mailbox {
               seenAt: new Date().toISOString(),
               size: m.size ?? 0,
               flags: [...(m.flags ?? [])],
+              ...(m.bodyStructure?{attachments:mailParts(m.bodyStructure).attachments}:{}),
             };
           this.store.transaction(() => {
             const old = this.store.document<Mail>('mail', row.id);
@@ -309,51 +315,81 @@ export class Mailbox {
       this.events?.emit('mail.updated', { accountId });
     }
   }
-  async read(id: string, signal: AbortSignal) {
-    const row = this.store.document<Mail>('mail', id);
-    invariant(row, 'mail_missing', '邮件不存在');
-    if (row.text !== undefined) return row;
-    invariant(row.size <= 5000000, 'mail_size', '正文按需读取上限5MB');
-    const a = this.account(row.accountId),
-      connection = await this.connect(a, signal);
-    try {
-      const c = connection.client,
-        lock = await c.getMailboxLock(row.mailbox);
-      try {
-        invariant(
-          c.mailbox && String(c.mailbox.uidValidity) === row.validity,
-          'mail_epoch',
-          '邮箱UID版本已变化，请重新同步',
-        );
-        const m = await c.fetchOne(row.uid, { source: true }, { uid: true });
-        invariant(m && m.source && m.source.length <= 5000000, 'mail_size', '正文不可用或超过5MB');
-        const { simpleParser } = await import('mailparser');
-        const parsed = await simpleParser(m.source, {
-          skipHtmlToText: false,
-          skipTextToHtml: true,
-        });
-        signal.throwIfAborted();
-        const updated = {
-          ...row,
-          seenAt: new Date(Math.max(Date.now(), Date.parse(row.seenAt) + 1)).toISOString(),
-          text: String(parsed.text ?? ''),
-          attachments: (parsed.attachments ?? []).map((f: any) => ({
-            name: f.filename ?? '',
-            bytes: f.size,
-            type: f.contentType,
-          })),
-        };
-        this.store.put('mail', id, updated);
-        this.events?.emit('mail.updated', { accountId: row.accountId });
-        return updated;
-      } finally {
-        lock.release();
-      }
-    } finally {
-      await connection.close();
-    }
+  private async withMail<T>(row:Mail,signal:AbortSignal,fn:(client:any,structure:any)=>Promise<T>){
+    invariant(!row.removedAt,'mail_missing','邮件已移动或删除，请重新同步。');
+    const connection=await this.connect(this.account(row.accountId),signal);
+    try{
+      const c=connection.client,lock=await c.getMailboxLock(row.mailbox);
+      try{
+        invariant(c.mailbox&&String(c.mailbox.uidValidity)===row.validity,'mail_epoch','邮箱UID版本已变化，请重新同步');
+        const remote=await c.fetchOne(row.uid,{uid:true,bodyStructure:true},{uid:true});
+        invariant(remote&&remote.uid===row.uid,'mail_missing','邮件已移动或删除，请重新同步。');
+        return await fn(c,remote.bodyStructure);
+      }finally{lock.release()}
+    }finally{await connection.close()}
   }
-
+  async read(id:string,signal:AbortSignal){
+    const row=this.store.document<Mail>('mail',id);
+    invariant(row&&!row.removedAt,'mail_missing','邮件不存在');
+    if(row.text!==undefined)return row;
+    const body=await this.withMail(row,signal,async (c,structure)=>{
+      if(structure)return readBody(c,row.uid,structure,signal);
+      // Some IMAP implementations do not supply BODYSTRUCTURE. Keep the
+      // existing bounded reader for those messages only.
+      invariant(row.size<=5000000,'mail_size','邮件服务器未提供分段信息，无法读取大邮件。');
+      const m=await c.fetchOne(row.uid,{source:true},{uid:true});
+      invariant(m&&m.source&&m.source.length<=5000000,'mail_size','正文不可用或超过5MB');
+      const {simpleParser}=await import('mailparser');
+      const parsed=await simpleParser(m.source,{skipHtmlToText:false,skipTextToHtml:true});
+      return {text:String(parsed.text??''),attachments:(parsed.attachments??[]).map((f:any)=>({name:f.filename??'',bytes:f.size,type:f.contentType}))};
+    });
+    signal.throwIfAborted();
+    const latest=this.store.document<Mail>('mail',id);
+    invariant(latest&&!latest.removedAt&&latest.validity===row.validity,'mail_epoch','邮件已变化，请重新同步。');
+    const updated={...latest,...body,seenAt:new Date(Math.max(Date.now(),Date.parse(row.seenAt)+1)).toISOString()};
+    this.store.put('mail',id,updated);this.events?.emit('mail.updated',{accountId:row.accountId});
+    return updated;
+  }
+  private fileRow(id:string,caller:Caller){
+    const row=this.store.document<Mail>('mail',id);
+    requireMailbox(this.store,caller,row?.accountId);
+    invariant(row&&!row.removedAt,'mail_missing','邮件已移动或删除，请重新同步。');
+    return row;
+  }
+  private async listParts(id:string,signal:AbortSignal,caller:Caller){
+    const row=this.fileRow(id,caller);
+    if(row.attachments&&row.attachments.every(a=>a.part))return row.attachments;
+    const attachments=await this.withMail(row,signal,async (_c,s)=>{
+      invariant(s,'mail_structure','服务器未提供附件清单。');
+      return mailParts(s).attachments;
+    });
+    signal.throwIfAborted();
+    this.store.put('mail',id,{...this.fileRow(id,caller),attachments});
+    return attachments;
+  }
+  private get exportDir(){return join(dirname(this.store.path),'exports','mail-files')}
+  private async download(v:z.infer<typeof exportInput>,signal:AbortSignal,caller:Caller){
+    const ids=v.ids??[v.id!];
+    const rows=new Map(ids.map(id=>[id,this.fileRow(id,caller)]));
+    const account=this.account(rows.get(ids[0])!.accountId);
+    const check=()=>{
+      invariant(JSON.stringify(this.account(account.id))===JSON.stringify(account),'mail_epoch','邮箱配置已变化，请重新选择。');
+      for(const [id,row] of rows){
+        const current=this.fileRow(id,caller);
+        invariant(row.accountId===account.id&&current.accountId===row.accountId&&current.mailbox===row.mailbox&&current.uid===row.uid&&current.validity===row.validity,
+          'mail_scope','请从同一账户选择仍然有效的邮件。');
+      }
+    };
+    return exportAttachments(v,this.exportDir,signal,async(id,consume)=>{
+      const row=rows.get(id)!;
+      await this.withMail(row,signal,async(c,s)=>{
+        invariant(s,'mail_structure','服务器未提供附件清单。');
+        const parts=mailParts(s).attachments;
+        check();
+        await consume(c,row.uid,parts);
+      });
+    },check)
+  }
   async folders(accountId: string, signal: AbortSignal) {
     const a = this.account(accountId),
       connection = await this.connect(a, signal);
@@ -515,18 +551,19 @@ export class Mailbox {
       socketTimeout: 30000,
     });
     const abort = () => transport.close();
-    this.clients.add(transport);
-    signal.addEventListener('abort', abort, { once: true });
     const messageId = `<echo-${d.id}@localhost>`;
     this.store.transaction(() => {
       const current = this.store.document<Draft>('mail-drafts', d.id);
       invariant(
-        current?.state === 'draft' && current.hash === hash,
+        current?.state === 'draft' && current.hash === hash && current.revision===d.revision &&
+          JSON.stringify(this.account(d.accountId))===JSON.stringify(a),
         'draft_state',
         '草稿已被处理或发生变化',
       );
       this.store.put('mail-drafts', d.id, { ...d, state: 'sending', messageId });
     });
+    this.clients.add(transport);
+    signal.addEventListener('abort', abort, { once: true });
     try {
       const receipt = await transport.sendMail({
         from: a.from,
@@ -592,6 +629,8 @@ export class Mailbox {
           '账户、邮件与草稿',
           z.object({
             mailbox: z.string().optional(),
+            inboxOnly: z.boolean().optional(),
+            unreadOnly: z.boolean().optional(),
             query: z.string().default(''),
             accountId: id.optional(),
             limit: z.number().int().min(1).max(200).default(100),
@@ -603,12 +642,16 @@ export class Mailbox {
             const allowed = new Set(
               mailCallerAccounts(this.store, caller).map((account) => account.id),
             );
+            const inboxes = new Map(this.store.documents<Account>('mail-accounts')
+              .filter(a => allowed.has(a.id)).map(a => [a.id,a.mailbox || 'INBOX']));
             const found = this.store
               .documents<Mail>('mail')
               .filter(
                 (m) =>
                   !m.removedAt &&
-                  (caller.kind !== 'mcp' || allowed.has(m.accountId)) &&
+                  (caller.kind !== 'agent' || allowed.has(m.accountId)) &&
+                  (!v.inboxOnly || m.mailbox === inboxes.get(m.accountId)) &&
+                  (!v.unreadOnly || !!m.flags && !m.flags.includes('\\Seen')) &&
                   (!v.mailbox || m.mailbox === v.mailbox) &&
                   (!v.accountId || m.accountId === v.accountId) &&
                   (!v.before ||
@@ -629,7 +672,7 @@ export class Mailbox {
                 .filter((a) => allowed.has(a.id))
                 .map(({ passwordRef, ...a }) => ({
                   ...a,
-                  ...(caller.kind === 'mcp' ? {} : { passwordRef }),
+                  ...(caller.kind === 'agent' ? {} : { passwordRef }),
                   syncSent: a.syncSent ?? this.config().syncSent,
                   provider: a.provider ?? inferMailProvider(a.imap.host),
                   status: this.store.document('mail-status', a.id),
@@ -642,7 +685,7 @@ export class Mailbox {
               })),
               drafts: this.store
                 .documents<Draft>('mail-drafts')
-                .filter((draft) => caller.kind !== 'mcp' || allowed.has(draft.accountId)),
+                .filter((draft) => caller.kind !== 'agent' || allowed.has(draft.accountId)),
               hasMore: found.length > v.limit,
               cursor: last ? { date: last.date, id: last.id } : undefined,
             };
@@ -717,6 +760,12 @@ export class Mailbox {
           requireMailbox(this.store, caller, this.store.document<Mail>('mail', v.id)?.accountId);
           return this.read(v.id, s);
         });
+        op('attachments','读取邮件附件清单和分段编号，不下载文件。',z.strictObject({id}),'mail.read',
+          (v,s,c)=>this.listParts(v.id,s,c));
+        op('download','取回邮件附件到本机导出目录。单个传 id 和 part；批量传 ids，pdfOnly=true 仅打包 PDF。返回路径、文件数量与去重统计。',exportInput,'mail.attachments',
+          (v,s,c)=>this.download(v,s,c));
+        op('revealDownload','在文件夹中显示已下载的附件',z.strictObject({folderId:z.string().regex(/^mail-[a-zA-Z0-9]{6}$/)}),'mail.read',
+          (v,_s,c)=>{invariant(c.kind==='ui','mail_file','请在桌面端打开文件夹。');return revealFolder(join(this.exportDir,v.folderId))},false);
         op('draft', '保存邮件草稿', draftSchema, 'mail.write', (v, _s, caller) => {
           requireMailbox(this.store, caller, v.accountId);
           if (v.id)
@@ -770,6 +819,7 @@ export class Mailbox {
           },
           ctx.capabilities,
         );
+        ctx.capabilities.provide('scheduler.independent-slots@1','mail.sync','邮件增量同步',()=>true);
         ctx.capabilities.provide(
           'scheduler.handlers@1',
           'mail.sync',

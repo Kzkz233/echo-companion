@@ -148,9 +148,14 @@ export async function browseCatalog(
   const readable = input.documentsOnly
     ? new Set(links.filter((r) => r.state === 'completed').map((r) => r.itemKey))
     : undefined;
+  const waiting = new Map<string,LinkedEntry[]>();
+  if(input.pendingOnly) for(const ref of links){
+    const list=waiting.get(ref.itemKey)??[];list.push(ref);waiting.set(ref.itemKey,list);
+  }
   const selected = catalog.entries.filter(
     (r) =>
       (!readable || readable.has(r.key)) &&
+      (!input.pendingOnly || r.files.some(file=>attachmentState(file,waiting.get(r.key)??[],()=>undefined).pending)) &&
       (input.group
         ? r.collections.some((k) => groups.has(k))
         : !r.collections.includes('zotero-archived')) &&

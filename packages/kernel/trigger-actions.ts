@@ -26,7 +26,7 @@ const eventDescriptor = nextDescriptor.extend({
   messageSource: messageSource.default('trigger'),
   noticeSource: z.enum(['notification','review']).default('notification'),
 });
-const resultContext = z.object({ runKey: z.string().min(1).max(512).optional(), resumable: z.boolean().optional(), executionState: z.enum(['failed','running','succeeded']).optional(), workSessionId: id.optional(), evidenceIds: z.array(z.string().max(512)).max(100).optional(), reviewable: z.boolean().optional() });
+const resultContext = z.object({ executionRunId:z.string().min(1).max(512).optional(),runKey: z.string().min(1).max(512).optional(), resumable: z.boolean().optional(), executionState: z.enum(['failed','running','succeeded']).optional(), workSessionId: id.optional(), evidenceIds: z.array(z.string().max(512)).max(100).optional(), reviewable: z.boolean().optional() });
 export const triggerAction = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('task'),
@@ -41,6 +41,7 @@ export const triggerAction = z.discriminatedUnion('action', [
     delivery: deliveryPlan.optional(),
     recordOnly: z.boolean().default(false),
     reportPrompt: z.string().max(10000).optional(),
+    executionError: z.string().max(4000).optional(),
     resultContext: resultContext.optional(),
     messageSource: messageSource.optional(),
     kind: id,
@@ -183,7 +184,7 @@ export class TriggerActions {
     const plan=previous?.meta.delivery ?? input.delivery ?? await this.deliveries?.plan(input.conversationId,messageSource,input.outputTargets,{bubble:input.bubble,localOnly:input.localOnly,task:input.task,legacySources:[hasScopedSignalKey(input.kind)?'signal:'+input.kind:messageSource]},signal);
     return this.router.taskResults.submit({ id: requestId, conversationId: input.conversationId,
       text: input.text, source: messageSource, task: source.label.slice(0, 160),
-      report: !input.recordOnly, reportPrompt: input.reportPrompt, delivery: plan as any,
+      executionError: input.executionError, report: !input.recordOnly, reportPrompt: input.reportPrompt, delivery: plan as any,
       context: { ...input.resultContext, tasks:input.task ? [input.task] : undefined },
       reasoning: input.reasoning, expiresAt: input.expiresAt,
       bubble: input.bubble, localOnly: input.localOnly, triggerKind: input.kind }, signal);

@@ -23,7 +23,7 @@ async function fixture(t:Parameters<typeof setup>[0]) {
     }),
   },internal);
   const principal={personaId,conversationId};
-  const caller={...principal,kind:'mcp' as const,permissions:echoToolPermissions(app.store,false,principal,app.plugins.characterPermissions())};
+  const caller={...principal,kind:'agent' as const,permissions:echoToolPermissions(app.store,false,principal,app.plugins.characterPermissions())};
   return {app,principal,caller};
 }
 
@@ -48,33 +48,7 @@ test('main session can schedule and ask typed questions but cannot call raw plug
   await assert.rejects(look({}),/未获授权/);
 });
 
-test('local MCP query keys cannot administer Echo, widen scope or survive revocation',async t=>{
-  const {app,principal}=await fixture(t);
-  const http=await serve(app,{webRoot:join(project,'dist/web')});t.after(()=>http.close());
-  const {personaId}=principal;
-  const list=()=>app.registry.call('queryClients.list',{personaId},internal);
-  const key=(await list()).options.find((o:any)=>o.topic==='knowledge').key;
-  const {id,token}=await app.registry.call('queryClients.create',{personaId,topics:[key],label:'Test client'},internal);
-  assert(!JSON.stringify(await list()).includes(token));
-  assert(!JSON.stringify(app.store.documents('query-clients')).includes(token));
-  const send=(path='/mcp',method='tools/list',params={})=>fetch('http://127.0.0.1:'+http.port+path,{
-    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
-    body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),
-  });
-  assert.equal((await send('/rpc')).status,401);
-  assert.equal((await send('/cli')).status,401);
-  const catalog=await (await send()).json();
-  assert.deepEqual(catalog.result.tools.map((row:any)=>row.name),['echo_lookup']);
-  const ask=async(topic:string)=>(await send('/mcp','tools/call',{name:'echo_lookup',arguments:{topic,query:'fixture'}})).json();
-  assert.match((await ask('knowledge')).result.content[0].text,/requestId/);
-  const other=await ask('memory');
-  assert(other.error || other.result.isError);
-  app.store.set('mcp.permissions',[]);
-  assert.equal((await send()).status,401);
-  app.store.set('mcp.permissions',['knowledge.read']);
-  await app.registry.call('queryClients.revoke',{id},internal);
-  assert.equal((await send()).status,401);
-});
+test('retired client keys cannot manage Echo',async t=>{const {app}=await fixture(t);assert(!app.registry.list(internal).some(op=>op.name.startsWith('queryClients.')));const http=await serve(app,{webRoot:join(project,'dist/web')});t.after(()=>http.close());assert.equal((await fetch('http://127.0.0.1:'+http.port+'/mcp',{method:'POST',headers:{Authorization:'Bearer ecq_retired'}})).status,404);});
 
 test('sequenced delegation frees capacity until a predecessor finishes and binds its evidence to the next attempt',async t=>{
   const {app,principal}=await fixture(t);
@@ -134,7 +108,8 @@ test('optional ACP client negotiates, asks only for one-use grants, ignores repl
       if(method==='session/load'){update('replay');send({id,result:{}})}
       if(method==='session/prompt'){
         job=id;
-        send({id:900,method:'session/request_permission',params:{sessionId:'case',toolCall:{title:'Fixture'},options:[{optionId:'all',kind:'allow_always'},{optionId:'one',kind:'allow_once'}]}});
+        send({method:'session/update',params:{sessionId:'case',update:{sessionUpdate:'tool_call',toolCallId:'run',kind:'execute',title:'Fixture',rawInput:{command:'fixture status'}}}});
+        send({id:900,method:'session/request_permission',params:{sessionId:'case',toolCall:{toolCallId:'run'},options:[{optionId:'all',kind:'allow_always'},{optionId:'one',kind:'allow_once'}]}});
       }
       if(id===900){update(result.outcome.optionId);send({id:job,result:{stopReason:'end_turn'}})}
     });
@@ -147,11 +122,66 @@ test('optional ACP client negotiates, asks only for one-use grants, ignores repl
     messages:[{role:'user',text:'fixture'}]};
   await assert.rejects(host.generate(request),/逐次审批/);
   let approvals=0;
-  request.onInteraction=async()=>{approvals++;return {decision:'allow'}};
+  request.onInteraction=async item=>{
+    approvals++;
+    if(approvals%2===0){assert(item.kind==='approval'&&item.canAllow);assert.match(item.detail??'',/fixture status/)}
+    return {decision:'allow'}
+  };
   const first=await host.generate(request);
   assert.equal(first.sessionId,'case');assert.equal(first.text,'one');
   const next=await host.generate({...request,sessionId:first.sessionId});
   assert.equal(next.text,'one'); assert.equal(approvals,4);
   await app.plugins.disable('worker-acp');
   assert(!app.router.backends.has('acp'));
+});
+
+test('custom ACP catalogs start on demand and apply only the selected model and its own effort', async t => {
+  const app = await setup(t, ['worker-acp']);
+  const root = await temporary(t), file = join(root, 'host.cjs');
+  const catalog = app.router.inference;
+  await catalog.refresh();
+  await catalog.saveConnection({ id:'worker', name:'Custom', adapterId:'worker-acp.provider',
+    deployment:'harness', config:{command:process.execPath, args:[file], cwd:root} });
+  await catalog.saveModel({id:'custom',name:'Custom',connectionId:'worker',model:'default'});
+  const ui={...internal,kind:'ui' as const};
+  const query = (model:string,refresh=false) => app.registry.call('connections.models',{id:'worker',model,refresh},ui);
+  // The host file deliberately doesn't exist yet. Passive reads must not try to start it.
+  assert.deepEqual(await query(''),[]);
+  await writeFile(file,`
+    let model='small', effort='low';
+    const row=value=>({value,name:value});
+    const config=()=>({configOptions:[
+      {id:'engine',category:'model',currentValue:model,options:['small','large'].map(row)},
+      {id:'effort',category:'thought_level',currentValue:effort,options:(model==='small'?['low']:['low','high']).map(row)}
+    ]});
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      const {id,method,params}=JSON.parse(line);
+      let result={};
+      if(method==='initialize')result={protocolVersion:1,agentCapabilities:{sessionCapabilities:{close:{}}}};
+      if(method==='session/new')result={sessionId:'probe',...config()};
+      if(method==='session/set_config_option'){
+        if(params.configId==='engine')model=params.value;
+        if(params.configId==='effort')effort=params.value;
+        result=config();
+      }
+      if(method==='session/prompt') result={stopReason:model==='large'&&effort==='high'?'end_turn':'cancelled'};
+      console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+    });
+  `);
+  await assert.rejects(query('',true),/启动方式/);
+  const launch=await app.workerLaunches.saved('worker');
+  await app.registry.call('workers.launchTrust',{id:'worker',trust:false,revision:launch.revision},ui);
+  const rows=await query('',true);
+  assert.deepEqual(rows.map((m:any)=>m.id),['small','large']);
+  assert.deepEqual(await query(''),rows);
+  assert.deepEqual((await query('default',true)).find((m:any)=>m.id==='default')?.reasoning.levels,['low']);
+  const support=await app.registry.call('profiles.reasoning',{connectionId:'worker',model:'large',refresh:true},ui);
+  assert.deepEqual(support.reasoning.levels,['low','high']);
+  await catalog.saveModel({...catalog.models().find(m=>m.id==='custom'),model:'large',reasoning:'high'});
+  const request:GenerateRequest={requestId:'one',profile:app.router.profile('custom'),signal:AbortSignal.timeout(7000),
+    principal:{conversationId:'read',personaId:'fixture'},permissions:conversationPermissions.parse({projectDirectory:root,acp:{approvals:'ask'}}),
+    messages:[{role:'user',text:'fixture'}],onInteraction:async()=>({decision:'allow'})};
+  const host=app.router.backends.get('acp')!;
+  assert.equal((await host.generate(request)).execution?.model,'large');
+  await assert.rejects(host.generate({...request,profile:{...request.profile,model:'missing'}}),/没有提供所选模型/);
 });

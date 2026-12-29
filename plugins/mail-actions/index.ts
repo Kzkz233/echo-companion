@@ -235,6 +235,16 @@ export class MailActions {
             };
           },
         );
+        operations(ctx,'mail-actions')('direct','核对并执行本人邮件操作',z.object({
+          requestId:id,confirmation:z.string().length(64).optional(),
+          action:z.union([batch,z.object({draftId:id})])
+        }),'mail-actions.write', (v,s,caller)=>{
+          const send='draftId' in v.action;
+          if(send)requireMailbox(this.store,caller,this.store.document<any>('mail-drafts',v.action.draftId)?.accountId);
+          else for(const key of v.action.ids)requireMailbox(this.store,caller,this.store.document<any>('mail',key)?.accountId);
+          return this.approvals.direct(caller,send?'mail-actions.send':'mail-actions.batch',v.action,
+            v.requestId,s,v.confirmation,!send&&['read','unread'].includes(v.action.action));
+        },false);
         operations(ctx, 'mail-actions')(
           'organize',
           '提出标记、移动、归档或移至废纸篓审批',
@@ -254,13 +264,19 @@ export class MailActions {
         operations(ctx, 'mail-actions')(
           'propose',
           '将草稿提交到前端审批',
-          z.object({ draftId: id }),
+          z.object({ draftId: id, requestId:id.optional() }),
           'mail-actions.write',
           (v, s, caller) => {
             const d = this.store.document<any>('mail-drafts', v.draftId);
             invariant(d, 'draft_missing', '草稿不存在');
             requireMailbox(this.store, caller, d.accountId);
-            return this.approvals.request('mail-actions.send', v, 'mail-' + d.id + '.' + d.hash, s);
+            const account=this.store.document('mail-accounts',d.accountId);
+            invariant(account,'account_missing','账户不存在');
+            const version=fingerprint([d.id,d.hash,d.revision,fingerprint(account)]);
+            // A new user request can retry a rejected draft. A replay of that
+            // request still resolves to exactly the same approval and receipt.
+            return this.approvals.request('mail-actions.send',{draftId:d.id,version},
+              'mail-'+(v.requestId?fingerprint(v.requestId):version),s);
           },
         );
       },

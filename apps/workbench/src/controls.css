@@ -1,0 +1,39 @@
+/* Shared command and navigation roles; interactive rows keep their own geometry. */
+.workbench .topbar.integrated-bar:has(>.page-sheets)>.page-heading-slot h1{display:none}
+.workbench .topbar.integrated-bar:has(>.page-sheets) .page-title{justify-content:flex-end}
+.workbench .topbar.integrated-bar:has(>.page-sheets)>.page-heading-slot{flex:1 0 auto}
+.workbench .topbar.integrated-bar>.page-sheets{order:-1;flex:0 1 auto;gap:20px;overflow:auto}
+.workbench .topbar.integrated-bar:has(>.page-sheets) .topbar-actions{margin:0}
+.workbench .topbar.integrated-bar:has(>.page-sheets)+.page-content:has(.agenda-month){padding-top:18px}
+.page-heading-slot>.heading-fallback:not(:only-child){display:none}
+.workbench .integrated-bar+.page-sheets:has(+.plugin-outlet){margin-bottom:0}
+:root{--action-height:38px;--action-radius:9px;--action-gap:8px}
+body:has(.workbench) :is(button.primary,button.secondary,button.danger-button,.quiet-control,.partner-configure){
+  display:inline-flex;align-items:center;justify-content:center;gap:var(--action-gap);min-height:var(--action-height);min-width:0;
+  font-size:var(--font-body);line-height:1.4;padding:7px 13px;border-radius:var(--action-radius);font-weight:550;box-shadow:none;
+  text-decoration:none;white-space:normal;overflow-wrap:anywhere
+}
+body:has(.workbench) button.primary{background:var(--primary);border:1px solid transparent;color:var(--primary-on);font-weight:620}
+body:has(.workbench) button.secondary{background:var(--panel);border:1px solid var(--line);color:var(--text)}
+body:has(.workbench) button.danger-button{background:var(--danger);color:var(--panel);border:1px solid transparent}
+body:has(.workbench) :is(.quiet-control,.partner-configure){background:transparent;border:1px solid transparent;color:var(--text);padding-inline:9px}
+body:has(.workbench) button.primary:enabled:hover{background:var(--primary-hover)}
+body:has(.workbench) :is(.quiet-control,.partner-configure,.secondary):enabled:hover{background:var(--surface-soft);color:var(--text)}
+body:has(.workbench) :is(button.secondary,.quiet-control)[aria-pressed=true]{color:var(--accent-text);background:var(--accent-soft);border-color:transparent}
+body:has(.workbench) button.icon-button{display:inline-grid;place-items:center;position:relative;width:34px;height:34px;flex:0 0 34px;margin:0;padding:0;color:var(--muted);border:none;background:transparent;box-shadow:none;border-radius:var(--action-radius)}
+body:has(.workbench) button.icon-button:enabled:hover{background:var(--hover);color:var(--text)}
+.workbench :is(.page-sheets,.view-tabs) button[aria-selected=true]{color:var(--accent-text);border-bottom-color:var(--accent-text)}
+.workbench .page-heading-slot .text-button{min-height:32px}
+.workbench .topbar.role-topbar{gap:14px}
+.workbench .topbar.role-topbar .topbar-actions{gap:5px}
+.workbench .role-topbar>.page-sheets{gap:20px}
+.workbench .role-topbar .partner-configure{font-size:var(--font-body);font-weight:500}
+.workbench .role-topbar .bar-portrait{flex:0 0 36px}
+.workbench .role-topbar .bar-presence{font-size:var(--font-caption)}
+.workbench .role-topbar>.page-sheets button{font-size:var(--font-body)}
+.workbench .role-topbar>.page-sheets button[aria-selected=true]:after{background:var(--accent)}
+html:has(dialog:modal) :is(.page-content,.sidebar,.character-navigation,.chat-messages){overscroll-behavior:contain}
+dialog:modal{overscroll-behavior:contain}
+dialog:modal :is(.quick-body,.wizard-sheet){overscroll-behavior:contain}
+@media(max-width:980px){body:has(.workbench) .topbar .partner-configure span{display:none}.workbench .topbar.role-topbar{gap:8px}}
+@media(max-width:830px){body:has(.workbench) .topbar :is(.secondary,.primary){font-size:var(--font-caption);padding:6px 8px;min-height:34px}}

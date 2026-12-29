@@ -25,6 +25,7 @@ export const outputTarget = z.object({
   ready: z.boolean().default(true),
   issue: z.string().max(500).optional(),
   portable: z.boolean().default(false),
+  selectable: z.boolean().optional(),
   supportsImages: z.boolean().default(false),
   supportsFiles: z.boolean().optional(),
   presentation: z.enum(['bubble', 'external']).optional(),

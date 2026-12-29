@@ -26,10 +26,10 @@ const model = createServer(async (req, res) => {
   if(main && !hasResult){
     assert(!names.some((n:string)=>['read','bash','write','edit','memory_recall','knowledge_search'].includes(n)));
     assert(names.includes('delegation_request'));
-    const authority=JSON.stringify(input.messages).match(/authority=([a-zA-Z0-9_-]+)/)?.[1];
-    assert(authority);
+    assert(!JSON.stringify(input.messages).includes('authority='));
+    assert(!JSON.stringify(input.tools).includes('toolPermissions'));
     frame({role:'assistant',tool_calls:[{index:0,id:'delegate',type:'function',function:{
-      name:'delegation_request',arguments:JSON.stringify({requestId:'read-fixture',authority,goal:'Read README.txt',acceptance:'Provide a synthetic result',execution:{projectDirectory:project}})
+      name:'delegation_request',arguments:JSON.stringify({requestId:'read-fixture',goal:'Read README.txt',acceptance:'Provide a synthetic result',execution:{projectDirectory:project}})
     }}]},'tool_calls');
   }else if(main){
     frame({role:'assistant',tool_calls:[{index:0,id:'reply',type:'function',function:{

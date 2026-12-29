@@ -2,8 +2,8 @@ import { workerModelChoice } from '../../packages/contracts/task-model.ts';
 import { realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { projectRoot, within } from '../../packages/backends/project-root.ts';
-import { invariant } from '../../packages/contracts/index.ts';
-import { roleToolGrants, type RoleToolGrants } from '../../packages/kernel/tool-access.ts';
+import { invariant, EchoError } from '../../packages/contracts/index.ts';
+import { workerSelection, type RoleToolGrants } from '../../packages/kernel/tool-access.ts';
 import {
   workerTemplate,
   type ExecutionRequest,
@@ -18,6 +18,7 @@ export async function authorizeExecution(
   mainProfileId: string | undefined,
   policy: DelegationPolicy,
   request: ExecutionRequest,
+  nativeSandbox: (profileId:string)=>boolean=()=>false,
 ): Promise<WorkerTemplate> {
   const fixed = policy.selectionMode === 'fixed';
   const fixedId = policy.fixedProfileId || mainProfileId;
@@ -29,25 +30,25 @@ export async function authorizeExecution(
     'worker_model_grant',
     '所选执行模型未获伙伴授权。',
   );
-  const scope = await Promise.all(
-    policy.workspaces.map(async (root) => ({
-      path: projectRoot(await realpath(root.path), dirname(store.path)),
-      write: root.write,
-    })),
-  );
+  // Unrelated, offline roots (e.g. a disconnected drive) cannot invalidate
+  // the selected directory. Resolve both sides before enforcing containment.
   const check = async (path: string, write: boolean) => {
-    const canonical = projectRoot(await realpath(path), dirname(store.path));
-    invariant(
-      request.fullAccess || scope.some((root) => within(root.path, canonical) && (!write || root.write)),
-      'worker_workspace_grant',
-      '子任务请求的目录或写入权限超出伙伴授权。',
-    );
-    return canonical;
+    const canonical=projectRoot(await realpath(path),dirname(store.path));
+    if(request.fullAccess)return canonical;
+    for(const root of policy.workspaces){
+      if(write&&!root.write)continue;
+      const physical=await realpath(root.path).catch(()=>undefined);
+      if(physical && within(physical,canonical)){
+        projectRoot(physical,dirname(store.path));
+        return canonical;
+      }
+    }
+    throw new EchoError('worker_workspace_grant','子任务请求的目录超出伙伴授权范围。');
   };
   invariant(!request.fullAccess || policy.allowFullAccess, 'worker_full_access', '伙伴未授权委派本机完全访问。');
   const write = request.fullAccess || (request.write ?? false);
   const selected =
-    request.projectDirectory ?? scope.find((root) => !write || root.write)?.path ?? '';
+    request.projectDirectory ?? policy.workspaces.find((root) => !write || root.write)?.path ?? '';
   invariant(!write || selected || request.fullAccess, 'worker_workspace_grant', '修改文件需要一个获准写入的工作目录。');
   const projectDirectory = selected ? await check(selected, write) : '';
   const workspaces = await Promise.all(
@@ -61,8 +62,12 @@ export async function authorizeExecution(
     'worker_workspace_grant',
     '附加目录写入需要启用本次任务的文件修改。',
   );
+  // Native hosts confine read-only commands without requiring project writes.
+  // An explicit denial survives revalidation; Pi's shell has no native sandbox.
+  const native=nativeSandbox(profileId);
+  const terminal=request.terminal ?? (native && policy.terminal && policy.approvals==='ask');
   invariant(
-    !request.terminal || (policy.terminal && write && policy.approvals === 'ask'),
+    !terminal || (policy.terminal && (native || write) && policy.approvals === 'ask'),
     'worker_terminal_grant',
     '此伙伴未允许所请求的终端执行。',
   );
@@ -72,11 +77,8 @@ export async function authorizeExecution(
     '伙伴不允许审批执行，不能创建写入任务。',
   );
   const role = store.document<RoleToolGrants>('characters', personaId);
-  const parentPermissions = roleToolGrants(store, role);
-  const ceiling = new Set(role?.independentToolGrants ? policy.toolPermissions ?? [] :
-    (policy.toolPermissions ?? parentPermissions).filter((p) => parentPermissions.includes(p)));
-  const toolPermissions =
-    request.toolPermissions ?? [...ceiling].filter((p) => p.endsWith('.read'));
+  const {ceiling,defaults}=workerSelection(store,role,policy);
+  const toolPermissions = request.toolPermissions ?? defaults;
   invariant(
     toolPermissions.every((p) => ceiling.has(p)),
     'worker_tool_grant',
@@ -98,6 +100,7 @@ export async function authorizeExecution(
     maxOutputTokens: request.maxOutputTokens ?? policy.maxOutputTokens,
     profileId,
     modelSource: source,
+    terminal,
     projectDirectory,
     workspaces,
     write,

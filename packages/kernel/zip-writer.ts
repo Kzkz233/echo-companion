@@ -3,6 +3,7 @@ import { crc32 } from 'node:zlib';
 
 /** Stored ZIP64 archive: bounded-memory output, including originals above 4 GiB. */
 export class ZipWriter {
+  private names=new Set<string>();
   private offset = 0n;
   private entries: { name: Buffer; size: bigint; crc: number; offset: bigint }[] = [];
   private constructor(private output: FileHandle) {}
@@ -23,8 +24,9 @@ export class ZipWriter {
       throw Error('Unsafe ZIP entry');
     const name = Buffer.from(path),
       offset = this.offset;
-    if (name.length > 65535 || this.entries.some((e) => e.name.equals(name)))
+    if (name.length > 65535 || this.names.has(path))
       throw Error('Invalid ZIP entry');
+    this.names.add(path);
     const header = Buffer.alloc(30),
       extra = Buffer.alloc(20);
     header.writeUInt32LE(0x04034b50);
@@ -40,6 +42,7 @@ export class ZipWriter {
     await this.write(header);
     await this.write(name);
     await this.write(extra);
+    const start=Number(this.offset);
     let size = 0n,
       crc = 0;
     const chunk = async (data: Uint8Array) => {
@@ -56,6 +59,7 @@ export class ZipWriter {
     descriptor.writeBigUInt64LE(size, 16);
     await this.write(descriptor);
     this.entries.push({ name, size, crc, offset });
+    return start;
   }
   async finish() {
     const start = this.offset;

@@ -37,8 +37,7 @@ written prompts. The companion grants a ceiling for subtask models, directories,
 execution time; each task receives its own selected subset. Main-session permissions remain separate.
 Pi file tools check canonical paths against the working directory and additional read/write
 roots. Approved terminal execution runs as the OS user and is not an OS filesystem sandbox.
-Codex supports additional writable roots; unsupported additional read-root constraints and
-DSH multi-root requests fail explicitly instead of silently widening permissions.
+ACP workers, including Codex and DSH, accept one workspace. Requests for additional roots fail before the worker starts.
 
 ## Review tasks
 

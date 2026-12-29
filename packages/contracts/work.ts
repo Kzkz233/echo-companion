@@ -28,6 +28,9 @@ export const executionRequest = z.object({
   workerRecall: z.boolean().optional(),
   contextBlocks: z.array(id).max(200).optional(),
 }).strict();
+// Legacy persisted settings may contain restrictions. The planning model cannot
+// grant itself terminal access, unrestricted filesystem access or app tools.
+export const plannedExecution=executionRequest.omit({toolPermissions:true,fullAccess:true,terminal:true});
 export type ExecutionRequest = z.infer<typeof executionRequest>;
 export const resultReporting = z.object({
   report: z.boolean().default(true),
@@ -40,10 +43,13 @@ export type WorkAuthority = {
   taskType: string;
   taskId: string;
   permissions: string[];
+  /** Operations intentionally projected into an external task host. */
+  toolNames?:string[];
   memoryOperations?: string[];
   active: boolean;
   writeReady?: boolean;
   allowedSources?: string[];
   memoryReadRequired?: boolean;
+  previousChangeIds?: string[];
   coreApproval?: { executor: string; payload: Record<string, unknown> };
 };

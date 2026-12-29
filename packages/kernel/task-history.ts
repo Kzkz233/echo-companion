@@ -97,27 +97,32 @@ export function taskHistory(
         ? [{ ...out, phase, deliveries: deliveries.rows(key) }]
         : [];
     });
-    const child = receipt.context?.executionRunId ? store.run(receipt.context.executionRunId) : undefined;
-    const work = child && receipt.context?.workSessionId && store.document<{conversationId:string; parentConversationId:string}>('work-sessions', receipt.context.workSessionId);
+    // A single handoff can contain different outcomes for different tasks.
+    const ref = receipt.context?.tasks?.find((t: {type:string; id:string}) => t.type === type && t.id === id);
+    const execution = ref?.executionState ? ref : receipt.context;
+    const child = execution?.executionRunId ? store.run(execution.executionRunId) : undefined;
+    const work = child && execution?.workSessionId && store.document<{conversationId:string; parentConversationId:string}>('work-sessions', execution.workSessionId);
     const childProfile = work?.conversationId === child?.conversationId && work?.parentConversationId === message.conversationId ? child?.profileId : undefined;
     const handoffError = parent?.error ?? queue?.error;
     return {
+      evidence: childProfile?receipt.evidence?.find((p:{task:number})=>p.task===(receipt.context?.tasks?.indexOf(ref)??0)+1):undefined,
       executionRunId: childProfile ? child?.id : undefined,
       executionModel: childProfile ? child?.meta.taskModel : undefined,
       handoffModel: parent?.meta.taskModel,
-      executionFailure: receipt.context?.executionState === 'failed' && receipt.text
-        ? describeFailure(store, receipt.text, 'execution', childProfile, childProfile ? child?.meta.taskModel as TaskModelReceipt : undefined) : undefined,
+      executionFailure: execution?.executionState === 'failed'
+        ? describeFailure(store, (childProfile && child?.error) || receipt.executionError ||
+            (ref?.executionState ? '任务执行失败' : receipt.text), 'execution', childProfile, childProfile ? child?.meta.taskModel as TaskModelReceipt : undefined) : undefined,
       handoffFailure: handoffError ? describeFailure(store, handoffError, 'handoff', parent?.profileId, parent?.meta.taskModel as TaskModelReceipt | undefined) : undefined,
       id: resultId,
       personaId: store.conversation(message.conversationId)?.personaId,
       runKey: receipt.context?.runKey as string | undefined,
       resumable: receipt.context?.resumable === true,
-      expectedTargets: receipt.report ? ((parent?.meta.delivery as OutputEnvelope['plan'] | undefined)?.targets ?? receipt.request?.delivery?.targets ?? []).map((t: {id:string; label:string; ready?:boolean; issue?:string}) =>
+      expectedTargets: receipt.report && !receipt.continuation ? ((parent?.meta.delivery as OutputEnvelope['plan'] | undefined)?.targets ?? receipt.request?.delivery?.targets ?? []).map((t: {id:string; label:string; ready?:boolean; issue?:string}) =>
         ({ id:t.id, label:t.label, ready:t.ready, issue: t.ready === false ? t.issue : undefined })) : [],
       createdAt: message.createdAt,
       text: receipt.text,
-      executionState: receipt.context?.executionState,
-      handoff: receipt.report
+      executionState: execution?.executionState,
+      handoff: receipt.continuation ? 'revising' : receipt.report
         ? (parent?.state ??
           (queue?.input?.conversationId === message.conversationId ? queue?.state : undefined) ??
           'unconfirmed')

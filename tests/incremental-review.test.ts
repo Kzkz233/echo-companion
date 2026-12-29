@@ -16,7 +16,7 @@ test('maintenance search is bounded, uses registered retrieval, reads complete v
   }); });
   app.store.put('memories', 'foreign', { id: 'foreign', personaId: 'other', title: 'orchid', text: 'FOREIGN', version: 'v1', tags: [], core: false });
   app.store.set('memory.config', { retrievalMethod: 'knowledge.keyword' });
-  const caller = { kind: 'mcp' as const, conversationId: chat.id, personaId: chat.personaId,
+  const caller = { kind: 'agent' as const, conversationId: chat.id, personaId: chat.personaId,
     permissions: new Set(['memory.read', 'memory.write']) };
   const list = await app.registry.call('memory.list', {}, caller) as any[];
   assert.equal(list.length, 20); assert(!('text' in list[0]));
@@ -57,7 +57,7 @@ test('memory maintenance advances only after success, covers batches, and leaves
   fake.responder = async request => {
     if (fail) throw Error('上下文压缩失败：ECONNRESET');
     const job = app.reviews.jobs().find(row => row.state === 'running')!;
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
     for (let i = 0; i < job.packets.length; i++) {
       await app.registry.call('review.readMaterial', { jobId: job.id }, caller);
       await app.registry.call('review.checkpoint', { jobId: job.id, packetIndex: i, candidates: [] }, caller);
@@ -93,6 +93,115 @@ test('memory maintenance advances only after success, covers batches, and leaves
   assert.deepEqual(app.store.documents('memories'), original);
 });
 
+test('historical recovery proves a write across sessions instead of adding a second copy',async t=>{
+ const app=await setup(t),fake=new FakeBackend();
+ app.clock.pause();app.router.backends.set('api',fake);
+ const role=await app.registry.call('persona.character.commit',{requestId:'recover-write',draft:characterDraft.parse({
+  persona:{id:'recovery',name:'Test',prompt:'test'},profileId:'test',features:['memory','review']})},internal);
+ const parent=role.mainConversationId;
+ app.store.append(parent,'user','human','synthetic original');
+ await app.registry.call('automation.save',{type:'review.policies',id:'recover-write',settings:{
+  personaId:'recovery',enabled:false,report:false,autoApply:true,memoryOperations:['add'],conversationScope:'main',
+  sourceIds:['core.conversation'],targetIds:[]}},internal);
+ let turns=0;
+ let alreadyBlocked=false;
+ fake.responder=async req=>{
+  const job=app.reviews.jobs().find(j=>j.state==='running')!,jobId=job.id;
+  const caller={kind:'agent' as const,...req.principal!,permissions:new Set(['review.read','review.write','memory.read','memory.write'])};
+  const invoke=(name:string,input:object={})=>app.registry.call('review.'+name,{jobId,...input},caller);
+  const p=await invoke('readMaterial',{index:0});
+  const change={operation:'add',title:'original',text:'already written',sources:p.sources};
+  if(turns++===0){
+    await invoke('checkpoint',{packetIndex:0,candidates:[change]});
+    await app.registry.call('memory.change',{requestId:'original-write',change},caller);
+    throw Error('synthetic disconnect');
+  }
+  await assert.rejects(app.registry.call('memory.change',{requestId:'duplicate',change},caller),/原回执/);
+  alreadyBlocked=true;
+  const candidates=await invoke('candidates');
+  await invoke('resolveCandidate',{id:candidates.items[0].id,state:'changed',receipts:['original-write'],reason:'already saved'});
+  await invoke('finish',{report:'done',notes:'ok'});
+  return {text:'ok'};
+ };
+ const job=await app.reviews.start('recovery','recovery-first');
+ await until(()=>app.reviews.jobs()[0].state==='paused'&&app.store.allMessages(parent).some(row=>row.meta.taskResultId));
+ const interrupted=app.reviews.jobs()[0];
+ app.store.put('review-jobs','later',{...interrupted,id:'later',key:'later',state:'completed',createdAt:new Date(Date.now()+1000).toISOString(),materials:[],packets:[]});
+ await app.registry.call('review.resume',{id:job.id,recoveryMode:'history',confirmed:true},internal);
+ await until(()=>app.reviews.jobs().find(j=>j.id===job.id)?.state==='completed');
+ assert(alreadyBlocked);
+ assert.equal(app.store.documents('memory-changes').length,1);
+ assert.equal(app.store.documents('memories').length,1);
+ assert.notEqual(app.reviews.jobs().find(j=>j.id===job.id)?.workerConversationId,interrupted.workerConversationId);
+});
+
+test('an old packet draft becomes one candidate in the same transaction as resume',async t=>{
+ const app=await setup(t),fake=new FakeBackend();
+ app.router.backends.set('api',fake);app.clock.pause();
+ await app.registry.call('persona.character.commit',{requestId:'old-review',draft:characterDraft.parse({
+   persona:{id:'legacy',name:'Test',prompt:'test'},profileId:'test',features:['memory','review']})},internal);
+ await app.registry.call('automation.save',{type:'review.policies',id:'prior',settings:{
+   personaId:'legacy',enabled:false,report:true,autoApply:true,memoryOperations:['add'],conversationScope:'main',
+   sourceIds:['core.conversation'],targetIds:[]}},internal);
+ const policy=app.reviews.policy('legacy');
+ const jobId='old-packet', now=new Date().toISOString();
+ const row={id:jobId,policy:{...policy,runtimeVersion:undefined},key:'original-key',personaId:'legacy',createdAt:now,
+   nextPacket:1,materials:[{id:'item',text:'fixture',timestamp:now,personaId:'legacy'}],
+   packets:[{text:'fixture',sources:['item'],hash:'original'}],state:'paused',
+   notes:'fixture',drafts:[{operation:'add',title:'fixture',text:'old note',sources:['item']}],applied:false};
+ app.store.put('review-jobs',jobId,row);
+ fake.responder=async req=>{
+   const invoke=(method:string,args:object={})=>app.registry.call('review.'+method,{jobId,...args},
+    {kind:'agent',...req.principal!,permissions:new Set(['review.read','review.write','memory.read','memory.write'])});
+   const list=await invoke('candidates');
+   assert.equal(list.total,1);
+   await invoke('resolveCandidate',{id:list.items[0].id,state:'unchanged',reason:'obsolete'});
+   await invoke('finish',{report:'done',notes:'done'});
+   return {text:'done'};
+ };
+ await app.registry.call('review.resume',{id:jobId,confirmed:true,recoveryMode:'history'},internal);
+ await until(()=>app.reviews.jobs()[0].state==='completed');
+ assert.equal(app.store.documents('review-checkpoints').length,1);
+ assert.equal(app.store.documents('memories').length,0);
+ assert.equal(app.store.documents('review-reports').length,0);
+});
+
+test('quiet recovery re-reads an uncommitted packet and never replays reports',async t=>{
+ const app=await setup(t),fake=new FakeBackend();
+ app.clock.pause();app.router.backends.set('api',fake);
+ const role=await app.registry.call('persona.character.commit',{requestId:'recover',draft:characterDraft.parse({
+  persona:{id:'quiet',name:'Test',prompt:'test'},profileId:'test',features:['memory','review']})},internal);
+ const parent=role.mainConversationId;
+ app.store.append(parent,'user','human','synthetic');
+ await app.registry.call('automation.save',{type:'review.policies',id:'quiet-task',settings:{
+  personaId:'quiet',enabled:false,report:false,autoApply:true,memoryOperations:['add'],conversationScope:'main',
+  sourceIds:['core.conversation'],targetIds:[]}},internal);
+ let turns=0;
+ fake.responder=async req=>{
+  turns++;
+  const job=app.reviews.jobs()[0],jobId=job.id;
+  const invoke=(name:string,input:object={})=>app.registry.call('review.'+name,{jobId,...input},
+    {kind:'agent',...req.principal!,permissions:new Set(['review.read','review.write'])});
+  const p=await invoke('readMaterial');
+  assert.equal(p.index,0);
+  if(turns===1)throw Error('offline');
+  await invoke('checkpoint',{packetIndex:0,candidates:[]});
+  await invoke('finish',{report:'done',notes:'ok'});
+  return {text:'ok'};
+ };
+ const job=await app.reviews.start('quiet','quiet-recovery');
+ await until(()=>app.reviews.jobs()[0].state==='paused');
+ await until(()=>!!app.store.allMessages(parent).find(row=>row.meta.taskResultId));
+ const before=app.store.allMessages(parent).length;
+ assert.equal(app.reviews.jobs()[0].nextPacket,1);
+ await app.registry.call('review.resume',{id:job.id,recoveryMode:'history',confirmed:true},internal);
+ await until(()=>app.reviews.jobs()[0].state==='completed');
+ await app.reviews.execute(job.id);
+ assert.equal(turns,2);
+ assert.equal(app.store.allMessages(parent).length,before);
+ await assert.rejects(app.registry.call('review.resume',{id:job.id,confirmed:true},internal));
+});
+
 test('Review checkpoints survive a failed attempt, preserve candidate evidence and require confirmed writes before resolution', async t => {
   const app = await setup(t), fake = new FakeBackend(); app.router.backends.set('api', fake);
   seedProfile(app, profileSchema.parse({ id: 'next-model', name: 'Next model', kind: 'api',
@@ -108,7 +217,7 @@ test('Review checkpoints survive a failed attempt, preserve candidate evidence a
   let attempt = 0, candidateId = '';
   fake.responder = async request => {
     const job = app.reviews.jobs().find(job => job.state === 'running')!;
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write', 'memory.read', 'memory.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write', 'memory.read', 'memory.write']) };
     const call = (name: string, args: any) => app.registry.call(name, args, caller) as Promise<any>;
     const firstAttempt = attempt++ === 0;
     assert.equal(request.profile.id, firstAttempt ? 'test' : 'next-model');
@@ -202,7 +311,7 @@ test('proposal-only review can finish with verified drafts before the user appli
   let proposalId='';
   fake.responder=async request=>{
     const job=app.reviews.jobs().find(j=>j.state==='running')!;
-    const caller={kind:'mcp' as const,...request.principal!,permissions:new Set(['memory.read','review.read','review.write'])};
+    const caller={kind:'agent' as const,...request.principal!,permissions:new Set(['memory.read','review.read','review.write'])};
     const call=(name:string,args:any)=>app.registry.call(name,{jobId:job.id,...args},caller);
     assert(app.registry.list(caller,true).some(op=>op.name==='review.stageChange'));
     const p=await call('review.readMaterial',{});

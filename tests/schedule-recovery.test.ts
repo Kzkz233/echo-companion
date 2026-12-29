@@ -100,6 +100,8 @@ test('calendar reminders inherit role targets, support record-only overrides and
   app.router.backends.set('api', backend);
   app.store.put('characters', c.personaId, { id:c.personaId, features:['agenda'], state:'ready', mainConversationId:c.id });
   let calls = 0;
+  const initial = await app.registry.call('agenda.reminderDefaults',{personaId:c.personaId},internal);
+  assert.deepEqual(initial.outputTargets,['core.chat']);
   const destination = 'fixture.mobile';
   const dispose = app.capabilities.provide({
     id:'fixture', permissions:new Set(['outputs.provide']), signal:new AbortController().signal,
@@ -111,7 +113,7 @@ test('calendar reminders inherit role targets, support record-only overrides and
   const signal = new AbortController().signal;
   await app.automation.mutate('agenda.reminders', {action:'save',id:c.personaId,settings:{personaId:c.personaId,outputTargets:[destination]}}, signal);
   const defaults = await app.registry.call('agenda.reminderDefaults',{personaId:c.personaId},internal);
-  assert.deepEqual(defaults, { personaId:c.personaId,conversationId:c.id,outputTargets:[destination] });
+  assert.deepEqual(defaults, { active:true,personaId:c.personaId,conversationId:c.id,outputTargets:[destination] });
   const now = Date.now(), start = new Date(now - 120000).toISOString();
   const entry = { title:'Synthetic event', start, reminder:{enabled:true, minutesBefore:0} };
   const sent = app.agenda.save(entry);

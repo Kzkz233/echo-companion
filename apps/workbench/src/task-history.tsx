@@ -1,3 +1,5 @@
+import {ExecutionProof} from './execution-proof.tsx';
+import { recovery } from '../../../packages/contracts/task-failure.ts';
 import { TaskModelDetails } from './task-model-details.tsx';
 import { AppTime } from './message-time.tsx';
 import { useEffect, useState } from 'react';
@@ -7,6 +9,7 @@ import { FailurePanel } from './task-failure.tsx';
 import { OutputRecord } from './output-targets.tsx';
 
 const handoff: Record<string, string> = {
+  revising: '伙伴已安排返工',
   recorded: '已记入主会话',
   queued: '等待主会话接棒',
   running: '主会话处理中',
@@ -33,6 +36,7 @@ function ResultDetails({ result, act, resumed = false }: { result: any; act: any
   return <details className="card">
     <summary><AppTime at={result.createdAt}/> · {resumed && <>{t('从断点续跑')} · </>}<ResultStatus result={result}/></summary>
     <p className="readable-pre">{result.text}</p>
+    <ExecutionProof proof={result.evidence}/>
     {result.executionModel && <p><TaskModelDetails model={result.executionModel}/></p>}
     {result.handoffModel && <p><TaskModelDetails model={result.handoffModel} label="接棒模型"/></p>}
     {result.executionFailure && <FailurePanel failure={result.executionFailure}/>}
@@ -95,6 +99,7 @@ export function TaskHistory({
       window.removeEventListener('echo-event', update);
     };
   }, [type, id, personaId]);
+  const [expanded,expand]=useState(false);
   const byRun = new Map<string, any[]>();
   const occurrences = history?.occurrences ?? [];
   for (const occurrence of occurrences) if (occurrence.runKey) byRun.set(groupKey(occurrence), []);
@@ -110,14 +115,14 @@ export function TaskHistory({
       {issue && <p role="alert">{issue}</p>}
       {!issue && !history && <p>{t('正在打开…')}</p>}
       {history && !occurrences.length && !history.results.length && !history.otherOutputs.length && !history.failures?.length && <p className="muted">{t('暂无记录')}</p>}
-      {!!history?.failures?.length && <details open className="card">
-        <summary>{t('执行失败')} · {history.failures.length}</summary>
+      {!!history?.failures?.length && <details className="card">
+        <summary>{t('历史失败记录')} · {history.failures.length}</summary>
         {history.failures.map(run => <details key={run.id} className="card">
-          <summary><AppTime at={run.at} detail/> · {run.failure.model} · {run.failure.error}</summary>
+          <summary><AppTime at={run.at} detail/> · {t((recovery[run.failure.category] ?? recovery.other)[0])}</summary>
           <FailurePanel failure={run.failure}/>
         </details>)}
       </details>}
-      {occurrences.map(row => {
+      {occurrences.slice(0,expanded?undefined:1).map(row => {
         const results = byRun.get(groupKey(row)) ?? [];
         return <details className="card" key={JSON.stringify([row.personaId,row.scheduled,row.source])}>
           <summary><AppTime at={row.scheduled}/> · {t(row.outcome === 'skipped' ? '已跳过' : row.outcome === 'catchup' ? '补跑' : '按时触发')}
@@ -130,10 +135,12 @@ export function TaskHistory({
           {results.map((r, index) => <ResultDetails key={r.id} result={r} act={act} resumed={results[index + 1]?.resumable}/>)}
         </details>;
       })}
-      {separate.map(r => <ResultDetails key={r.id} result={r} act={act}/>)}
-      {history?.otherOutputs.map((out) => (
+      {separate.slice(0,expanded?undefined:1).map(r => <ResultDetails key={r.id} result={r} act={act}/>)}
+      {history?.otherOutputs.slice(0,expanded?undefined:1).map((out) => (
         <OutputRecord key={out.id} row={out} act={act} />
       ))}
+      {Math.max(occurrences.length,separate.length,history?.otherOutputs.length??0)>1&&
+        <button className="text-button" onClick={()=>expand(!expanded)}>{t(expanded?'收起':'查看全部记录')}</button>}
     </section>
   );
 }

@@ -23,7 +23,7 @@ async function role(app: Awaited<ReturnType<typeof setup>>) {
   return { ...result, id: 'work-role' };
 }
 
-test('workers inherit persona and core memory, keep recall off, and support registered context selection', async t => {
+test('workers opt into persona and core memory, keep recall off, and support registered context selection', async t => {
   const app = await setup(t), parent = await role(app), fake = new FakeBackend();
   app.router.backends.set('api', fake);
   await app.memories.save({ personaId: parent.id, title: 'Core', text: 'CORE_SENTINEL', core: true, tags: [], sources: [] }, true);
@@ -35,12 +35,12 @@ test('workers inherit persona and core memory, keep recall off, and support regi
     return fake.calls.find(call => call.principal?.conversationId === task.workerConversationId)!;
   };
   const normal = JSON.stringify((await create('normal')).messages);
-  assert.match(normal, /ROLE_SENTINEL/); assert.match(normal, /CORE_SENTINEL/);
+  assert.doesNotMatch(normal, /ROLE_SENTINEL/); assert.doesNotMatch(normal, /CORE_SENTINEL/);
   assert.doesNotMatch(normal, /RECALL_SENTINEL/);
   const selected = JSON.stringify((await create('selected', ['persona.profile'])).messages);
   assert.match(selected, /ROLE_SENTINEL/); assert.doesNotMatch(selected, /CORE_SENTINEL/);
   const recall = JSON.stringify((await create('recall', ['persona.profile', 'memory.core', 'memory.recall'])).messages);
-  assert.match(recall, /RECALL_SENTINEL/);
+  assert.match(recall, /CORE_SENTINEL/);assert.match(recall, /RECALL_SENTINEL/);
   const options = await app.router.workerContextOptions(parent.id);
   assert.equal(options.find(option => option.id === 'memory.recall')?.default, false);
 });
@@ -73,7 +73,7 @@ test('agent Review reads sources, applies versioned memory tools, proposes core 
     if (request.principal?.conversationId === parent.mainConversationId) return submitFixtureReplies(request, 'Parent report');
     const job = app.reviews.jobs().find(job => job.workerConversationId === request.principal?.conversationId)!;
     assert(job);
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: echoToolPermissions(app.store, false,
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: echoToolPermissions(app.store, false,
       request.principal, app.plugins.characterPermissions()) };
     const call = (name: string, value: any) => app.registry.call(name, value, caller);
     while (app.reviews.jobs().find(row => row.id === job.id)!.nextPacket < job.packets.length)
@@ -130,7 +130,7 @@ for (const report of [false, true]) test(`failed Review preserves confirmed chan
       return submitFixtureReplies(request, 'Fixture report');
     }
     const job = app.reviews.jobs().find(row => row.workerConversationId === request.principal?.conversationId)!;
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: echoToolPermissions(app.store, false,
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: echoToolPermissions(app.store, false,
       request.principal, app.plugins.characterPermissions()) };
     const call = (name: string, value: any) => app.registry.call(name, value, caller);
     while (app.reviews.jobs().find(row => row.id === job.id)!.nextPacket < job.packets.length)
@@ -154,7 +154,11 @@ for (const report of [false, true]) test(`failed Review preserves confirmed chan
   const records = app.store.allMessages(parent.mainConversationId).filter(message =>
     message.source === 'review' && !message.meta?.presentationOnly && message.text.includes('记忆整理中断'));
   assert.equal(records.length, 1); assert.equal(records[0].role, 'system');
-  assert.match(records[0].text, /504/); assert.doesNotMatch(records[0].text, /UPSTREAM_ERROR_PAGE/);
+  assert.match(records[0].text, /模型服务没有及时响应/);
+  assert.match(records[0].text, /已保存断点/);
+  assert.doesNotMatch(records[0].text, /504|UPSTREAM_ERROR_PAGE/);
+  const receipt = app.store.receipt('task-result.' + records[0].meta.taskResultId);
+  assert.match(receipt?.executionError, /504/);
   assert.match(records[0].text, /新增 1 条/);
   assert.equal(fake.calls.filter(call => call.principal?.conversationId === parent.mainConversationId).length, report ? 1 : 0);
   if (report) await until(() => app.deliveries.rows().filter(row => row.state === 'delivered').length === 2);
@@ -168,6 +172,45 @@ for (const report of [false, true]) test(`failed Review preserves confirmed chan
   assert.equal(app.store.documents<any>('memories').filter(row => row.text === 'CONFIRMED_MEMORY').length, 1);
   await app.reviews.tick(now);
   assert.equal(fake.calls.filter(call => call.principal?.conversationId === parent.mainConversationId).length, report ? 2 : 0);
+});
+
+test('editing a running task or its companion name preserves work; stopping it still revokes execution', async t=>{
+ const app=await setup(t), p=await role(app), fake=new FakeBackend();
+ const {editedCharacter}=await import('../plugins/persona/character-edits.ts');
+ app.router.backends.set('api',fake);
+ app.clock.pause();
+ const type='delegation.automations',id='rename';
+ const settings={name:'Fixture',enabled:true,prompt:'offline',report:false,personaId:p.id,mode:'daily'};
+ const save=(name:string,enabled=true)=>app.registry.call('automation.save',{id,type,settings:{...settings,name,enabled}},internal);
+ await save('Initial');
+ fake.responder=async req=>new Promise((_,reject)=>req.signal.addEventListener('abort',()=>reject(new Error('Stopped')),{once:true}));
+ const job=app.registry.call('automation.run',{id,type,requestId:'test-running'},internal);
+ await until(()=>fake.calls.length>0);
+ await save('Renamed');
+ const old=await app.registry.call('persona.character.read',{id:p.id},internal);
+ const next=structuredClone(old);
+ next.persona.name='Other';
+ await app.registry.call('persona.character.patch',{id:p.id,changes:editedCharacter(old,next,new Set()),requestId:'edit'},internal);
+ assert.equal(fake.calls[0].signal.aborted,false);
+ await save('Renamed',false);
+ await job;
+ assert.equal(fake.calls[0].signal.aborted,true);
+});
+test('a consumed one-time schedule is not a success receipt',async t=>{
+ const app=await setup(t),p=await role(app),fake=new FakeBackend();
+ const {workBoard,inSection}=await import('../apps/workbench/src/companion-activity.ts');
+ app.router.backends.set('api',fake);
+ fake.responder=async()=>{throw Error('offline')};
+ app.clock.pause();
+ const type='delegation.automations',id='fails';
+ await app.registry.call('automation.save',{type,id,settings:{name:id,prompt:'test',enabled:true,
+   mode:'once',at:new Date(Date.now()+86400000).toISOString(),report:false,personaId:p.id}},internal);
+ await app.registry.call('automation.run',{type,id,requestId:'once'},internal);
+ const {types}=await app.registry.call('automation.catalog',{type},internal);
+ const [row]=workBoard({characters:[p],workSessions:app.router.workSessions.list(p.id),conversations:[],characterActivities:{}},types,[]);
+ assert.equal(row.label,'执行失败');
+ assert(inSection(row,'active'));
+ assert(!inSection(row,'history'));
 });
 
 test('general prompt automations reuse a worker, retain history and keep no-report runs silent', async t => {
@@ -207,6 +250,8 @@ test('one-time agent tasks restored after downtime respect the saved recovery wi
   app.store.db.prepare('VACUUM INTO ?').run(join(runtime,'echo.sqlite'));
   const restored = await Application.create({runtime,project});
   try {
+    assert.equal(restored.store.documents('schedule-occurrences').length,0,
+      'A due occurrence was claimed before the application finished restoring providers');
     restored.router.backends.set('api',fake);
     await until(() => restored.store.documents<any>('agent-automations').every(task => !task.enabled));
     const outcomes = restored.store.documents<any>('schedule-occurrences').filter(row => row.type === type);
@@ -330,7 +375,7 @@ test('new Review freezes destinations before worker execution and does not redir
     if (request.principal?.conversationId === parent.mainConversationId) return submitFixtureReplies(request, 'Report');
     revision = 'two';
     const job = app.reviews.jobs().find(job => job.workerConversationId === request.principal?.conversationId)!;
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
     while (app.reviews.jobs().find(row => row.id === job.id)!.nextPacket < job.packets.length)
       { const packet = await app.registry.call('review.readMaterial', { jobId: job.id }, caller) as any;
         await app.registry.call('review.checkpoint', { jobId: job.id, packetIndex: packet.index, candidates: [] }, caller); }
@@ -361,7 +406,7 @@ test('Review tool grants enforce complete reading, operation scope and source id
   fake.responder = async request => {
     const job = app.reviews.jobs().find(job => job.workerConversationId === request.principal?.conversationId)!;
     assert.equal(request.permissions?.pi.projectWrite, false);
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write', 'memory.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write', 'memory.write']) };
     const add = { requestId: 'scoped-add', change: { operation: 'add', title: 'New', text: 'Fact', sources: job.packets[0].sources } };
     await assert.rejects(app.registry.call('memory.change', add, caller), /完整阅读/);
     while (app.reviews.jobs().find(row => row.id === job.id)!.nextPacket < job.packets.length)
@@ -397,7 +442,7 @@ test('a paused Review does not consume later materials or block the next job', a
   app.store.append(parent.mainConversationId, 'user', 'human', 'LATER_DAY');
   fake.responder = async request => {
     const job = app.reviews.jobs().find(job => job.workerConversationId === request.principal?.conversationId && job.state === 'running')!;
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
     while (app.reviews.jobs().find(row => row.id === job.id)!.nextPacket < job.packets.length)
       { const packet = await app.registry.call('review.readMaterial', { jobId: job.id }, caller) as any;
         await app.registry.call('review.checkpoint', { jobId: job.id, packetIndex: packet.index, candidates: [] }, caller); }

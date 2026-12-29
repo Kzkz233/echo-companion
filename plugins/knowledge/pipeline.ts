@@ -150,7 +150,7 @@ export class KnowledgePipeline {
         input,
         output: z.unknown(),
         permission,
-        mcp: false,
+        agentTool: false,
         run: (v, _c, s) => run(v, s),
       });
     op('pipeline.status', z.object({}), 'knowledge.read', async () => ({

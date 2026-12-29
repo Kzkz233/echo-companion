@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { invariant } from '../contracts/index.ts';
 
-const ephemeral = new Set(['connection.json', 'instance.lock', 'storage-migration.json', 'storage-location.json']);
+const ephemeral = new Set(['connection.json','cli-owner.json','cli-endpoint.json', 'instance.lock', 'storage-migration.json', 'storage-location.json']);
 export async function snapshotDatabase(source: string, destination: string) {
   const db = new DatabaseSync(source, { readOnly: true });
   try { await backup(db, destination); } finally { db.close(); }
@@ -57,10 +57,47 @@ export async function planStorageMigration(source: string, destination: string) 
 }
 async function digest(path: string) { const hash = createHash('sha256'); for await (const bytes of createReadStream(path)) hash.update(bytes); return hash.digest('hex'); }
 
+// Restored copies already contain remapped paths. Never copy over one or open
+// a directory chosen by a task. Only a just-verified restore can issue this ticket.
+export async function restoredIdentity(directory:string) {
+  const target=await realpath(directory);
+  invariant(!await json(join(target,'restore-incomplete.json')), 'restore_incomplete','副本尚未恢复完成。');
+  const db=new DatabaseSync(join(target,'echo.sqlite'),{readOnly:true});
+  try {
+    const row=db.prepare("SELECT value FROM kv WHERE key='restore.info'").get();
+    invariant(typeof row?.value==='string','restore_invalid','未识别到已恢复的副本。');
+    return {destination:target,identity:createHash('sha256').update(row.value).digest('hex')};
+  }finally{db.close()}
+}
+export async function stageRestoredCopy(source:string, copy:{destination:string;identity:string}){
+  const checked=await restoredIdentity(copy.destination);
+  invariant(checked.identity===copy.identity && checked.destination===copy.destination &&
+    !inside(source,copy.destination)&& !inside(copy.destination,source),'restore_changed','副本位置或恢复信息已改变。');
+  invariant((await storageMigrationStatus(source))?.state!=='pending','migration_state','请先取消现有迁移。');
+  await atomic(join(source,'storage-migration.json'),{state:'pending',kind:'restore',...checked});
+  return {requiresRestart:true};
+}
+
 /** Called only on startup, after acquiring the source instance lock and before opening any application DB. */
 export async function applyStorageMigration(anchor: string, source: string, retainLock?: (lock: InstanceLock) => void) {
   const ticket = await json(join(source, 'storage-migration.json'));
   if (!ticket || ticket.state !== 'pending') return source;
+  if(ticket.kind==='restore'){
+    let held:InstanceLock|undefined;
+    try{
+      const destination=await realpath(ticket.destination);
+      invariant(destination===ticket.destination&&!inside(source,destination)&&!inside(destination,source),'restore_changed','副本路径已改变。');
+      held=InstanceLock.acquire(destination);
+      invariant((await restoredIdentity(destination)).identity===ticket.identity,'restore_changed','恢复信息已改变。');
+      await atomic(join(source,'storage-migration.json'),{...ticket,state:'opened'});
+      await atomic(join(anchor,'storage-location.json'),{format:'echo-storage-v1',path:destination,previous:source});
+      if(retainLock){retainLock(held);held=undefined}
+      return destination;
+    }catch(error){
+      await atomic(join(source,'storage-migration.json'),{...ticket,state:'failed',error:String(error)});
+      throw error;
+    }finally{held?.release()}
+  }
   const plan = await planStorageMigration(source, ticket.destination);
   const target = plan.destination;
   await mkdir(target, { recursive: true });

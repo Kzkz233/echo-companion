@@ -92,7 +92,8 @@ export class Notifications {
         ctx.capabilities.provide(deliveryPoint,'notifications.outputs','通知收件箱',input=>{
           if (input.action === 'list') return { targets: [{
             id: 'notifications.inbox',
-            label: '通知收件箱',
+            label: '通知中心',
+            selectable: false,
             revision: '1',
             portable: true,
             style: 'notifications.inbox',

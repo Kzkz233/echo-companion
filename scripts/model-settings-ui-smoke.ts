@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { chromium, expect } from '@playwright/test';
 import { Application } from '../apps/server/application.ts';
 import { serve } from '../apps/server/http.ts';
+import { internal } from '../packages/kernel/registry.ts';
 import { PiBackend } from '../packages/backends/pi.ts';
 import { listenBrowserHttp } from '../packages/kernel/http-listener.ts';
 
@@ -46,7 +47,7 @@ const upstream = createServer(async (req, res) => {
   );
 });
 await listenBrowserHttp(upstream);
-const app = await Application.create({ runtime, project, plugins: [] });
+const app = await Application.create({ runtime, project });
 await app.router.inference.saveConnection({
   id: 'fixture',
   name: 'Synthetic service',
@@ -60,6 +61,8 @@ await app.router.inference.saveModel({
   connectionId: 'fixture',
   model: 'synthetic',
 });
+await app.registry.call('characters.examples.create',{profileId:'fixture',requestId:'starter-demo',pairOnly:true},internal);
+const original = app.store.document<any>('characters','example-aria');
 // Reproduce editing request settings while an earlier run awaits reconciliation.
 app.store.saveConversation({ id: 'pending', personaId: 'fixture', title: 'Synthetic',
   injection: false, review: false, createdAt: new Date().toISOString() });
@@ -70,16 +73,45 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
 const errors: string[] = [];
 page.on('pageerror', (error) => errors.push(error.message));
-const openFixtureService = () => page.getByRole('button', { name: '服务设置', exact: true }).click();
+const openFixtureService = async () => {
+  await page.getByRole('button',{name:'配置伙伴',exact:true}).click();
+  await page.locator('.role-editor-nav').getByRole('button',{name:'模型与权限'}).click();
+  await advanced();
+};
+const advanced=async()=>{
+  await page.getByRole('button',{name:'主会话模型 · 模型详情',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'高级设置'}).click();
+};
+const save=async()=>{
+  await page.getByRole('button',{name:'保存模型',exact:true}).click();
+  await expect(page.locator('.confirm-dialog')).toContainText('Aria');
+  await expect(page.locator('.confirm-dialog')).toContainText('Coda');
+  await page.locator('.confirm-dialog').getByRole('button',{name:'确认',exact:true}).click();
+};
 try {
-  await page.goto(
-    `http://127.0.0.1:${http.port}/?window=settings&page=backends#token=${http.token}`,
-  );
-  await openFixtureService();
-  await page.getByRole('button', { name: 'Synthetic model', exact: true }).click();
+  await page.goto('http://127.0.0.1:'+http.port+'/?persona=example-aria#token='+http.token);
+  await page.getByRole('button',{name:'配置伙伴',exact:true}).click();
+  await page.locator('.role-editor-nav').getByRole('button',{name:'模型与权限'}).click();
+  const primary=page.getByLabel('主会话模型',{exact:true});
+  await mkdir(join(project,'test-results'),{recursive:true});
+  await page.screenshot({path:join(project,'test-results','companion-model-row.png')});
+  await primary.selectOption(':connect');
+  const adding=page.getByRole('dialog');
+  await expect(adding.locator('input[type=password]')).toHaveCount(0);
+  await adding.getByRole('button',{name:'读取模型列表'}).click();
+  await adding.getByLabel('选择模型',{exact:true}).selectOption(':manual');
+  await adding.getByLabel('模型 ID',{exact:true}).fill('second-model');
+  await page.screenshot({path:join(project,'test-results','companion-model-add.png')});
+  await adding.getByRole('button',{name:'使用此模型',exact:true}).click();
+  await expect(adding).toHaveCount(0);
+  assert.notEqual(await primary.inputValue(),'fixture');
+  assert.equal(app.store.binding(original.mainConversationId)?.profileId,'fixture');
+  assert.equal(app.store.binding('main-example-coda')?.profileId,'fixture');
+  await primary.selectOption('fixture');
+  await advanced();
   await page.getByText('生成参数', { exact: true }).click();
   await page.getByText('高级生成限制', { exact: true }).click();
-  await expect(page.getByText('上游未提供思考能力元数据', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.model-dialog').getByText('上游未提供思考能力元数据', { exact: true }).first()).toBeVisible();
   await page.getByLabel('API 思考参数格式', { exact: true }).selectOption('effort');
   const declaration = page.getByRole('group', { name: '手动声明支持的思考级别', exact: true });
   await declaration.getByRole('checkbox', { name: 'low', exact: true }).check();
@@ -87,17 +119,14 @@ try {
   await page.getByLabel('默认思考强度', { exact: true }).selectOption('high');
   await page.getByLabel('单次最大输出 token', { exact: true }).fill('128000');
   await page.getByLabel('模型上下文窗口（tokens，可选）', { exact: true }).fill('512000');
-  await page.getByRole('button', { name: '保存模型', exact: true }).click();
+  await save();
   await expect.poll(() => app.router.profile('fixture').maxOutputTokens).toBe(128000);
   const saved = app.router.profile('fixture');
   assert.equal(saved.reasoning, 'high');
   assert.deepEqual(saved.reasoningSupport?.levels, ['low', 'high']);
-  await page.getByRole('button', { name: '服务设置', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '保存服务', exact: true })).toBeVisible();
   await page.reload();
   await openFixtureService();
-  await page.getByRole('button', { name: 'Synthetic model', exact: true }).click();
   await page.getByText('生成参数', { exact: true }).click();
   await expect(page.getByLabel('默认思考强度', { exact: true })).toHaveValue('high');
   await page.getByText('高级生成限制', { exact: true }).click();
@@ -120,26 +149,28 @@ try {
   assert.equal(bodies[1].reasoning_effort, 'high');
   assert.equal(bodies[2].reasoning_effort, 'none');
   await page.getByLabel('单次最大输出 token', { exact: true }).fill('');
-  await page.getByRole('button', { name: '保存模型', exact: true }).click();
+  await save();
   await expect.poll(() => app.router.inference.models().find(model => model.id === 'fixture')?.maxOutputTokens).toBeUndefined();
   await page.reload();
   await openFixtureService();
-  await page.getByRole('button', { name: 'Synthetic model', exact: true }).click();
   await page.getByText('生成参数', { exact: true }).click();
   await page.getByText('高级生成限制', { exact: true }).click();
   await expect(page.getByLabel('单次最大输出 token', { exact: true })).toHaveValue('');
   await page.getByLabel('单次最大输出 token', { exact: true }).fill('128000');
-  await page.getByRole('button', { name: '保存模型', exact: true }).click();
+  await save();
   await expect.poll(() => app.router.profile('fixture').maxOutputTokens).toBe(128000);
+  await advanced();
+  await page.getByText('生成参数',{exact:true}).click();
+  await page.getByText('高级生成限制',{exact:true}).click();
   await page.getByLabel('单次最大输出 token', { exact: true }).fill('63');
-  await page.getByRole('button', { name: '保存模型', exact: true }).click();
+  await save();
   await expect(page.locator('.inference-editor .form-actions').getByRole('alert')).toBeVisible();
   assert.equal(app.router.profile('fixture').maxOutputTokens, 128000);
   await page.getByLabel('单次最大输出 token', { exact: true }).fill('127999');
-  await page.getByRole('button', { name: '服务设置', exact: true }).click();
-  await page.getByRole('button', { name: '放弃修改并离开', exact: true }).click();
-  await page.getByRole('button', { name: 'Synthetic model', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+  await page.locator('.confirm-dialog').getByRole('button',{name:'放弃修改'}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await advanced();
   await page.getByText('生成参数', { exact: true }).click();
   await page.getByText('高级生成限制', { exact: true }).click();
   await expect(page.getByLabel('单次最大输出 token', { exact: true })).toHaveValue('128000');
@@ -159,15 +190,18 @@ try {
   await page.getByLabel('默认思考强度', { exact: true }).selectOption('low');
   await expect(page.getByRole('button', { name: '测试伙伴对话', exact: true })).toBeDisabled();
   await page.getByLabel('默认思考强度', { exact: true }).selectOption('high');
-  await page.getByRole('button', { name: '服务设置', exact: true }).click();
-  await page.getByRole('button', { name: '添加另一种接口', exact: true }).click();
-  await page.getByRole('button', { name: '保存服务', exact: true }).click();
-  await expect.poll(() => app.router.inference.connections().filter(c => c.serviceId === 'fixture').length).toBe(1);
-  await page.getByRole('button', { name: '返回模型总览', exact: true }).click();
-  await expect(page.locator('.model-services-overview .card')).toHaveCount(1);
-  await expect(page.locator('.model-services-overview .model-endpoint')).toHaveCount(2);
-  await page.getByRole('button', { name: /Synthetic model/ }).click();
-  await expect(page.getByText('已收到正文 · 本次未验证工具调用', { exact: true })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
+  await page.goto('http://127.0.0.1:'+http.port+'/?window=settings&page=backends#token='+http.token);
+  await expect(page.getByRole('heading',{name:'应用模型'})).toBeVisible();
+  const service=page.locator('.resource-service').filter({hasText:'Synthetic service'});
+  await expect(service).toContainText('Aria');
+  await expect(service).toContainText('Coda');
+  await page.screenshot({path:join(project,'test-results','companion-resources.png')});
+  await service.getByRole('button',{name:'更新密钥'}).click();
+  await expect(page.getByRole('dialog')).toContainText('Aria');
+  await expect(page.getByRole('dialog')).toContainText('Coda');
+  await page.getByRole('dialog').getByRole('button',{name:'取消'}).click();
+  assert.equal(app.router.profile('fixture').apiKeyRef,'');
   const report = {
     unknownMetadataExplained: true,
     manualDraftPreview: true,

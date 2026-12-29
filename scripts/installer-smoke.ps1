@@ -18,7 +18,7 @@ foreach ($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32
 $manufacturerKey = 'HKCU:\Software\echo\Echo Companion'
 if (Test-Path -LiteralPath $manufacturerKey) { throw 'An existing Echo installer preference must not be overwritten.' }
 $runKey = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if ($runKey.GetValueNames() -contains 'Echo Agent') { throw 'An existing Echo autostart entry must not be changed.' }
+if ($runKey.GetValueNames() -contains 'Echo Companion') { throw 'An existing Echo autostart entry must not be changed.' }
 $testBase = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) 'EchoInstallerTests'))
 $sandbox = [IO.Path]::GetFullPath((Join-Path $testBase ([guid]::NewGuid().ToString())))
 if (-not $sandbox.StartsWith($testBase + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test location' }
@@ -107,7 +107,7 @@ for await (const line of readline.createInterface({input:process.stdin})) {
   Stop-EchoFixture
   Install-EchoFixture $installerPath $true
   $afterVersion = Start-EchoFixture 'after'
-  $cli = Join-Path $installation 'echo-agent.cmd'
+  $cli = Join-Path $installation 'echo-companion.cmd'
   if ($RequireCli -or (Test-Path -LiteralPath $cli)) {
     $doctor = & $cli doctor --json | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $doctor.version -ne $afterVersion -or

@@ -3,6 +3,7 @@ import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 
 export function OutputTargetsField({
+  summaryOnly,
   value,
   onChange,
   personaId,
@@ -45,8 +46,14 @@ export function OutputTargetsField({
     ...options.targets,
     ...selected
       .filter((id) => !options.targets.some((o: any) => o.id === id))
-      .map((id) => ({ id, label: id, ready: false, issue: t('输出插件或目标当前不可用。') })),
+      .map((id) => {
+        const old=options.existingOnly?.find((o:any)=>o.id===id);
+        return old ? {...old, issue:t('旧任务已选用，取消后不再提供。')} :
+          { id, label: id, ready: false, issue: t('输出插件或目标当前不可用。') };
+      }),
   ];
+  if(summaryOnly) return <small role="status">{issue || (selected.length ? rows.filter(o=>selected.includes(o.id)).map(o=>
+    (o.label===o.id?t('未连接的目标'):t(o.label)) + (o.ready===false ? ' · '+t('当前不可用') : '')).join(' / ') : t('只记录，不主动提醒'))}</small>;
   return (
     <fieldset className="automation-options output-targets">
       <legend>{t('输出位置')}</legend>

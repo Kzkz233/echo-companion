@@ -63,6 +63,8 @@ export class InferenceCatalog {
     capabilities.define(this.owner, {
       id: 'core.inference.models@1',
       description: 'Read model and reasoning metadata without running inference',
+      // Only the catalog resolves executable paths and arguments from saved connections.
+      ownerCallsOnly: true,
       input: z.object({ profile: profileSchema }),
       output: z.array(modelListingSchema).max(500),
       providePermission: 'inference.provide',
@@ -247,44 +249,13 @@ export class InferenceCatalog {
     return this.store.documents<Connection>('connections').map(connection => ({ ...connection,
       deployment: connectionDeployment(connection, this.adapterCache.get(connection.adapterId)) }));
   }
-  references(profileId: string) {
-    const result: { id: string; kind: string; label: string }[] = [];
-    for (const conversation of this.store.conversations())
-      if (this.store.binding(conversation.id)?.profileId === profileId)
-        result.push({ id: conversation.id, kind: 'conversation', label: conversation.title });
-    const contains = (value: unknown): boolean =>
-      typeof value === 'string'
-        ? value === profileId
-        : Array.isArray(value)
-          ? value.some(contains)
-          : value !== null && typeof value === 'object'
-            ? Object.values(value).some(contains)
-            : false;
-    const configurations = this.store.db
-      .prepare(
-        "SELECT key,value FROM kv WHERE key='routes' OR key LIKE '%.config' OR key LIKE '%.tasks' OR key LIKE '%.rules'",
-      )
-      .all() as { key: string; value: string }[];
-    for (const row of configurations)
-      if (contains(JSON.parse(row.value)))
-        result.push({ id: row.key, kind: 'configuration', label: row.key });
-    const roleSettings = this.store.db
-      .prepare(
-        "SELECT namespace,id,data FROM documents WHERE namespace='characters' OR namespace LIKE 'character-settings.%'",
-      )
-      .all() as { namespace: string; id: string; data: string }[];
-    for (const row of roleSettings)
-      if (contains(JSON.parse(row.data)))
-        result.push({
-          id: row.namespace + ':' + row.id,
-          kind: 'character',
-          label: this.store.document<{ name: string }>('personas', row.id)?.name ?? row.id,
-        });
-    return result;
-  }
   connectionProfile(connectionId: string, model = ''): Profile {
     const connection = this.connections().find((item) => item.id === connectionId);
     invariant(connection, 'missing_connection', '连接不存在。');
+    return this.previewConnection(connection,model);
+  }
+  previewConnection(connection:Connection, model=''):Profile {
+    const connectionId=connection.id;
     const adapter = this.adapter(connection.adapterId);
     return profileSchema.parse({
       ...connection.config,
@@ -337,6 +308,7 @@ export class InferenceCatalog {
       undefined,
     );
     if (!refresh && cached && Date.now() - cached.at < 300_000) return cached.models;
+    if (adapter.modelCatalogManual && !refresh) return [];
     const pending = this.catalogRequests.get(key);
     if (pending) return this.waitForCatalog(pending, signal);
     const task = (async () => {
@@ -460,7 +432,7 @@ export class InferenceCatalog {
   /** One selection policy for saving routes, executing requests and projecting UI choices. */
   supports(
     model: ModelProfile,
-    task: Pick<InferenceTask, 'operation' | 'inputs'>,
+    task: Pick<InferenceTask, 'operation' | 'inputs' | 'requiresAppTools'>,
     allowWorker = false,
   ) {
     try {
@@ -473,7 +445,7 @@ export class InferenceCatalog {
   private matches(
     model: ModelProfile,
     adapter: AdapterDescriptor,
-    task: Pick<InferenceTask, 'operation' | 'inputs'>,
+    task: Pick<InferenceTask, 'operation' | 'inputs' | 'requiresAppTools'>,
     allowWorker: boolean,
   ) {
     const declared =
@@ -493,8 +465,8 @@ export class InferenceCatalog {
               ? (adapter.transcription ?? [])
               : (adapter.reranking ?? []);
     return (
-      (!adapter.workerOnly || allowWorker) &&
-      (!adapter.interactiveOnly || !('scope' in task)) &&
+      (!adapter.workerOnly || (allowWorker && (!task.requiresAppTools || adapter.sessionTools===true))) &&
+      (!adapter.interactiveOnly || !('scope' in task) || (allowWorker && task.requiresAppTools===true && adapter.sessionTools===true)) &&
       !!declared?.enabled &&
       task.inputs.every((m) => declared.inputs.includes(m) && supported.includes(m))
     );
@@ -525,8 +497,7 @@ export class InferenceCatalog {
       return { conversation: false, worker: false, tasks: [] };
     }
   }
-  async saveConnection(raw: unknown) {
-    await this.refresh();
+  normalizeConnection(raw: unknown) {
     const value = connectionSchema.parse(raw),
       adapter = this.adapter(value.adapterId);
     value.deployment = connectionDeployment(value, adapter);
@@ -534,6 +505,11 @@ export class InferenceCatalog {
       string,
       unknown
     >;
+    return value;
+  }
+  async saveConnection(raw: unknown, onCommit?: (connection:Connection)=>void) {
+    await this.refresh();
+    const value=this.normalizeConnection(raw),adapter=this.adapter(value.adapterId);
     if (adapter.family === 'api') {
       let url: URL;
       try {
@@ -565,6 +541,9 @@ export class InferenceCatalog {
       invariant(!peers.some(c => c.config.protocol === value.config.protocol && c.config.endpoint === value.config.endpoint),
         'duplicate_interface', '此服务已配置相同地址和协议的接口。');
     }
+    if (old && adapter.family==='api' && old.config.apiKeyRef && old.config.apiKeyRef===value.config.apiKeyRef) {
+      invariant(new URL(String(old.config.endpoint)).origin===new URL(String(value.config.endpoint)).origin,'service_origin_changed','更换服务站点时请新建连接，避免将已有密钥发送给其他站点。');
+    }
     const bound = this.models().filter((p) => p.connectionId === value.id);
     invariant(
       value.config.protocol !== 'anthropic-messages' ||
@@ -582,7 +561,11 @@ export class InferenceCatalog {
       'backend_busy',
       '此连接仍有未核对的运行',
     );
-    this.store.put('connections', value.id, value);
+    if (!onCommit) this.store.put('connections',value.id,value);
+    else this.store.transaction(()=>{
+      this.store.put('connections',value.id,value);
+      onCommit(value);
+    });
     return value;
   }
   async saveModel(raw: unknown) {

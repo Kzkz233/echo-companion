@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, writeFile, access, rm, readdir, realpath } from 'n
 import { join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { parse, stringify } from 'yaml';
 import { vendorNode } from './vendor-node.ts';
 import { vendorBge } from './vendor-bge.ts';
 import { vendorSilero } from './vendor-silero.ts';
@@ -9,17 +10,24 @@ const root = resolve(import.meta.dirname, '..'),
   stage = join(root, 'dist', 'runtime');
 await mkdir(stage, { recursive: true });
 const lock = await readFile(join(root, 'pnpm-lock.yaml'));
-const hash = createHash('sha256').update(lock).update('hoisted-layout-1').digest('hex');
+// Use the same pinned dependency policy as the checkout, without copying local settings.
+const workspace = parse(await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8'));
+const runtimeWorkspace = stringify({
+  nodeLinker: 'hoisted',
+  overrides: workspace.overrides,
+  minimumReleaseAgeExclude: workspace.minimumReleaseAgeExclude,
+  allowBuilds: Object.fromEntries(
+    Object.entries(workspace.allowBuilds ?? {}).filter(([, allowed]) => allowed === false),
+  ),
+});
+const hash = createHash('sha256').update(lock).update(runtimeWorkspace).digest('hex');
 let installed = '';
 try {
   installed = await readFile(join(stage, '.deps-hash'), 'utf8');
 } catch {}
 await cp(join(root, 'package.json'), join(stage, 'package.json'));
 await cp(join(root, 'pnpm-lock.yaml'), join(stage, 'pnpm-lock.yaml'));
-await writeFile(
-  join(stage, 'pnpm-workspace.yaml'),
-  'nodeLinker: hoisted\nallowBuilds:\n  "@google/genai": false\n  protobufjs: false\n  onnxruntime-node: false\n',
-);
+await writeFile(join(stage, 'pnpm-workspace.yaml'), runtimeWorkspace);
 if (installed !== hash) {
   const modules = resolve(stage, 'node_modules');
   if (modules !== resolve(root, 'dist', 'runtime', 'node_modules'))
@@ -68,6 +76,7 @@ await cp(join(root, 'dist', 'web'), webStage, { recursive: true });
 for (const name of [
   'server.mjs',
   'cli.mjs',
+  'work-tools.mjs',
   'embedding-worker.mjs',
   'vad-worker.mjs',
   'process-guardian.mjs',
@@ -88,7 +97,7 @@ await cp(await vendorBge(root),join(stage,'models'),{recursive:true});
 await cp(await vendorSilero(root), join(stage, 'models/silero-vad'), { recursive: true });
 await cp(join(root, 'native/target/release/echo-avatar.exe'), join(stage, 'echo-avatar.exe'));
 await cp(join(node, 'node.exe'), join(stage, 'node.exe'));
-await cp(join(root, 'scripts/echo-agent.cmd'), join(root, 'dist/echo-agent.cmd'));
+for(const name of ['echo-companion.cmd','echo-agent.cmd']) await cp(join(root,'scripts',name),join(root,'dist',name));
 await cp(join(node, 'LICENSE'), join(stage, 'NODE_LICENSE'));
 await cp(
   join(

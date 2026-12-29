@@ -503,7 +503,8 @@ export class Extensions {
               inputSchema: z.record(z.string(), z.unknown()),
               outputSchema: jsonSchema.default({}),
               permission: z.string(),
-              mcp: z.boolean().default(false),
+              agentTool: z.boolean().optional(),
+              mcp: z.boolean().optional(), // v1 extension manifest only
             }),
           )
           .max(100)
@@ -522,6 +523,7 @@ export class Extensions {
           const input = z.fromJSONSchema(operation.inputSchema as any);
           registry.register({
             ...operation,
+            agentTool: operation.agentTool ?? operation.mcp ?? false,
             input,
             output: z.fromJSONSchema(operation.outputSchema as any),
             owner: manifest.id,

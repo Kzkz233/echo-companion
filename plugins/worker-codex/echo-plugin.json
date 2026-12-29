@@ -1,7 +1,7 @@
 {
   "id": "worker-codex",
-  "name": "Codex Worker",
-  "description": "将项目任务委派给独立的 Codex 会话；主会话继续由 Pi 调度。",
+  "name": "Codex worker",
+  "description": "Connect to Codex via ACP to run tasks in a dedicated session.",
   "version": "0.10.0",
   "dependencies": [],
   "permissions": [

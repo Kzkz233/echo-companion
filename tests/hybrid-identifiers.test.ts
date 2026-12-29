@@ -93,7 +93,7 @@ test('knowledge default hybrid policy returns a newly imported exact-title match
     ),
   );
   app.store.set('knowledge.config', { strategy: 'hybrid' });
-  const caller = { kind: 'mcp' as const, permissions: new Set(['knowledge.read']) };
+  const caller = { kind: 'agent' as const, permissions: new Set(['knowledge.read']) };
   const hits = await app.registry.call(
     'knowledge.search',
     { query: 'X0712', vaultId: 'local', limit: 5 },

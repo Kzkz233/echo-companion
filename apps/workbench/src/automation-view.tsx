@@ -1,11 +1,11 @@
 import { clockValue, followAppTimezone } from '../../../packages/contracts/daily-time.ts';
 import { AppTime, useAppTimezone } from './message-time.tsx';
-import { SettingsFields } from './settings-fields.tsx';
+
 import { useTaskCatalog } from './use-task-catalog.ts';
 import { TaskCheckpoints } from './task-failure.tsx';
 import { TaskHistory } from './task-history.tsx';
 import { OutputTargetsField, OutputHistory } from './output-targets.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type ComponentType, useEffect, useRef, useState } from 'react';
 import type {
   AutomationField,
   AutomationItem,
@@ -29,22 +29,54 @@ import {
 
 type Draft = { type: string; id: string; settings: Record<string, unknown> };
 type Activity = { type: string; id: string };
-const stateLabels: Record<AutomationItem['state'], string> = {
-  running: '运行中',
-  waiting: '等待触发',
-  paused: '已暂停',
-  failed: '需要检查',
-  completed: '已完成',
-  unavailable: '当前不可用',
-};
+import { boardTitle } from './companion-activity.ts';
+import { automationProgress,hasNextRun } from '../../../packages/contracts/automation-progress.ts';
 
-export function TaskFieldGroups({ fields, render }: {
-  fields: AutomationField[];
-  render: (field: AutomationField) => React.ReactNode;
-}) {
-  const advanced = (field: AutomationField) => field.advanced ??
-    ['reasoning', 'model', 'executor', 'execution', 'work-context', 'json'].includes(field.kind);
-  return <SettingsFields fields={fields} render={render} advanced={advanced} title="高级任务设置" />;
+function fieldGroup(field:AutomationField){
+  if(field.group)return field.group;
+  if(['model','executor','execution'].includes(field.kind))return '执行模型';
+  if(['time','datetime','timezone'].includes(field.kind)||['mode','minutes','hour','minute','missedPolicy','validMinutes'].includes(field.key))return '触发时间';
+  if(field.kind==='outputs'||['report','reportPrompt','interactionPrompt','interactionReasoning','reportIntervalSeconds','minBubbleSeconds'].includes(field.key))return '汇报方式';
+  if(field.kind==='work-context'||field.kind==='reasoning'||['contextMode','timeoutMinutes'].includes(field.key))return '推理与上下文';
+  if(field.advanced&&field.kind==='textarea')return '提示词';
+  return field.advanced?'其他选项':'任务内容';
+}
+
+export function TaskFieldGroups({fields,render,settings={},compact=false}:{
+ compact?:boolean;
+ fields:AutomationField[];render:(field:AutomationField)=>React.ReactNode;
+ settings?:Record<string,any>;
+}){
+ const [query,search]=useState('');
+ const filter=query.trim().toLocaleLowerCase();
+ const groups=new Map<string,AutomationField[]>();
+ for(const field of fields){
+   const key=compact&&(field.kind==='timezone'||['missedPolicy','validMinutes'].includes(field.key))?'时区与补跑':
+     compact&&field.advanced&&field.kind==='textarea'?'提示词':fieldGroup(field);
+   if(filter && ![t(key),t(field.label),t(field.description??'')].join(' ').toLocaleLowerCase().includes(filter)) continue;
+   const conditions=field.when?[field.when].flat():[];
+   if(!conditions.every(rule=>{
+     const actual=settings[rule.key]??(rule.value===false?false:undefined);
+     return [rule.value].flat().some(v=>Array.isArray(actual)?actual.includes(v):actual===v);
+   }))continue;
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key)!.push(field);
+ }
+ const order=['任务内容','触发时间','汇报方式','执行模型','时区与补跑','推理与上下文','提示词','其他选项'];
+ const rank=(key:string)=>order.includes(key)?order.indexOf(key):2.5;
+ return <div className="task-index">
+   {fields.length>7&&<input type="search" className="task-option-find" placeholder={t('查找任务选项')} aria-label={t('查找任务选项')} value={query} onChange={e=>search(e.target.value)}/>}
+   {filter&&!groups.size&&<p>{t('暂无匹配的选项')}</p>}
+   {[...groups].sort(([a],[b])=>rank(a)-rank(b)).map(([key,rows])=>{
+   const controls=rows.map(f=><div key={f.key} data-setting-key={f.key} className="task-field-slot">{render(f)}</div>);
+   if(compact&&['任务内容','触发时间','汇报方式'].includes(key))return <section className="form-grid agenda-basic" key={key} aria-label={t(key)}>{controls}</section>;
+   if(key==='执行模型')return <section key={key} className="model-picks">{controls}</section>;
+   const labels=rows.map(f=>t(f.label)).join(' · ');
+   return <details key={key} open={!!filter||['任务内容','触发时间','汇报方式'].includes(key)} className="task-choice">
+     <summary><b>{t(key)}</b><small>{labels}</small></summary>
+     <div className="form-grid">{controls}</div>
+   </details>
+ })}</div>
 }
 
 export function TaskField({
@@ -96,8 +128,8 @@ export function TaskField({
   if (field.kind === 'execution') return <WorkExecutionSettings personaId={String(draft.settings.personaId ?? '') || undefined}
     initialPolicy={workPolicy} mainProfileId={profileId} features={features}
     value={value} onChange={next => onChange(field.key, next)} />;
-  if (field.kind === 'work-context') return <WorkContextSettings personaId={String(draft.settings.personaId ?? '') || undefined}
-    profileId={String(draft.settings.profileId ?? profileId ?? '') || undefined} features={features}
+  if (field.kind === 'work-context') return <WorkContextSettings compactOnly={!!field.modelField} personaId={String(draft.settings.personaId ?? '') || undefined}
+    profileId={String(draft.settings[field.modelField??'profileId'] ?? profileId ?? '') || undefined} features={features}
     value={draft.settings} onChange={next => {
       const key = ['compaction', 'maxOutputTokens', 'contextBlocks'].find(key => JSON.stringify(next[key]) !== JSON.stringify(draft.settings[key]));
       if (key) onChange(key, next[key]);
@@ -301,6 +333,13 @@ export function TaskField({
   );
 }
 
+// Optional native panels. Installed extensions use the catalog's statusPage.
+const panels: Record<string, ComponentType<{ id: string; personaId?: string }>> = {
+  'review.policies': lazy(async () => ({
+    default: (await import('./review-history.tsx')).ReviewHistory,
+  })),
+};
+
 export function AutomationView({
   act,
   openTask,
@@ -334,6 +373,7 @@ export function AutomationView({
   const type = catalog.types.find((entry) => entry.id === draft?.type);
   const saved = type?.items.find((item) => item.id === draft?.id);
   const activityType = catalog.types.find((entry) => entry.id === activity?.type);
+  const Panel = activityType && panels[activityType.id];
   const activityItem = activityType?.items.find((item) => item.id === activity?.id);
   const baseline = useRef<Record<string, unknown> | undefined>(undefined);
   useUnsavedChanges(Boolean(draft && !sameData(draft.settings, baseline.current)), '自动化任务');
@@ -435,32 +475,31 @@ export function AutomationView({
         <section className="card automation-status">
           <div className="row between">
             <div>
-              <h2>{t('运行情况')}</h2>
+              {!detailOnly&&<h2>{t('运行情况')}</h2>}
               <p>
-                <strong>{activityItem.name}</strong>
+                {!detailOnly && <strong>{boardTitle({name:activityItem.name,item:activityItem},t)}</strong>}
                 <span className="muted">
-                  {' · '}
+                  {!detailOnly && ' · '}
                   {t(activityType.name)}
                   {activityItem.subject ? ' · ' + activityItem.subject : ''}
                 </span>
               </p>
             </div>
-            {activityItem.lastFailedExecutionAt && <strong className="warning">{t('最近一次执行失败')} · <AppTime at={activityItem.lastFailedExecutionAt}/></strong>}
+            {activityItem.lastFailedExecutionAt && !activityItem.waitingForUser && activityItem.state!=='running' && <strong className="warning">{t('最近一次执行失败')} · <AppTime at={activityItem.lastFailedExecutionAt}/></strong>}
             <span className={'state-pill ' + (activityItem.state === 'running' ? 'on' : '')}>
-              {t(activityItem.suspendedByCharacter ? '伙伴已停用' : stateLabels[activityItem.state])}
+              {t(hasNextRun(activityItem)&&automationProgress(activityItem).state==='waiting'?'已安排':automationProgress(activityItem).label)}
             </span>
           </div>
-          <TaskModelPreview fields={activityType.fields} settings={activityItem.settings ?? {}}
-            personaId={activityItem.personaId ?? personaId ?? activityItem.settings?.personaId as string | undefined} />
-          {activityType.failuresOperation && <TaskCheckpoints key={activityType.id + ':' + activityItem.id}
+          <details className="board-log"><summary>{t('执行设置')}</summary><TaskModelPreview fields={activityType.fields} settings={activityItem.settings ?? {}}
+            personaId={activityItem.personaId ?? personaId ?? activityItem.settings?.personaId as string | undefined} /></details>
+          {Panel ? <Suspense fallback={null}>
+            <Panel key={activityType.id+':'+activityItem.id} id={activityItem.id} personaId={personaId??activityItem.personaId}/>
+          </Suspense> : activityType.failuresOperation && <TaskCheckpoints key={activityType.id + ':' + activityItem.id}
             owner={activityType.owner} operation={activityType.failuresOperation} taskId={activityItem.id}
             personaId={personaId ?? activityItem.personaId}/>}
           <TaskHistory {...{act}} personaId={personaId ?? activityItem.personaId ?? activityItem.settings?.personaId as string | undefined} type={activityType.id} id={activityItem.id}/>
           <dl className="automation-status-grid">
-            <div>
-              <dt>{t('任务状态')}</dt>
-              <dd>{activityItem.enabled ? t('已启用') : t('已暂停')}</dd>
-            </div>
+
             <div>
               <dt>{t('最近执行')}</dt>
               <dd>
@@ -472,7 +511,7 @@ export function AutomationView({
             <div>
               <dt>{t('下次执行')}</dt>
               <dd>
-                {activityItem.nextAt
+                {!activityItem.enabled?t('已暂停'):activityItem.launchIssue||activityItem.state==='unavailable'||activityItem.suspendedByCharacter||activityItem.needsReconciliation?t(automationProgress(activityItem).label):hasNextRun(activityItem)
                   ? <AppTime at={activityItem.nextAt}/>
                   : t('未安排')}
               </dd>
@@ -480,7 +519,7 @@ export function AutomationView({
           </dl>
           <div className="row wrap">
             {activityType.statusPage && activityType.statusPage !== 'automation' && <Button secondary onClick={() => openTask(activityType.statusPage!,activityType.id,activityItem.id,'status')}>{t('运行详情')}</Button>}
-            {activityType.canRun && (
+            {activityType.canRun && !activityItem.launchIssue && !activityItem.waitingForUser && activityItem.state!=='running' && !activityItem.needsReconciliation && !activityItem.unfinishedCount && (
               <Button
                 secondary
                 onClick={() =>
@@ -494,7 +533,7 @@ export function AutomationView({
                   })
                 }
               >
-                {t('运行一次')}
+                {t(activityItem.enabled?'运行一次':'仅运行这一次')}
               </Button>
             )}
             {activityType.scope !== 'character' &&
@@ -549,7 +588,7 @@ export function AutomationView({
           <label className="field">
             <span>{t('任务名称')}</span>
             <input
-              value={String(draft.settings.name ?? '')}
+              value={saved?.display&&draft.settings.name===saved.name?boardTitle({name:saved.name,item:saved},t):String(draft.settings.name ?? '')}
               onChange={(event) => change('name', event.target.value)}
             />
           </label>
@@ -561,7 +600,7 @@ export function AutomationView({
             />
             {t('启用任务')}
           </label>
-          <TaskFieldGroups fields={type.fields} render={field => (
+          <TaskFieldGroups settings={draft.settings} fields={type.fields} render={field => (
             <TaskField key={draft.id + ':' + field.key} {...{ field, draft }} onChange={change} />
           )} />
           <div className="row wrap">
@@ -642,18 +681,18 @@ export function AutomationView({
                     onClick={() => showActivity(entry, item)}
                   >
                     <span>
-                      <strong>{item.name}</strong>
-                      {item.lastFailedExecutionAt && <small className="warning">{t('最近一次执行失败')} · <AppTime at={item.lastFailedExecutionAt}/></small>}
+                      <strong>{boardTitle({name:item.name,item},t)}</strong>
+                      {item.lastFailedExecutionAt && !item.waitingForUser && item.state!=='running' && <small className="warning">{t('最近一次执行失败')} · <AppTime at={item.lastFailedExecutionAt}/></small>}
                       <small>
                         {t(entry.name)}
                         {item.subject ? ' · ' + item.subject : ''}
                       </small>
                     </span>
                     <span className={'state-pill ' + (item.state === 'running' ? 'on' : '')}>
-                      {t(item.suspendedByCharacter ? '伙伴已停用' : stateLabels[item.state])}
+                      {t(automationProgress(item).label)}
                     </span>
                     <small>
-                      {item.nextAt
+                      {hasNextRun(item)
                         ? <>{t('下次执行')} <AppTime at={item.nextAt}/></>
                         : item.lastAt
                           ? <>{t('最近执行')} <AppTime at={item.lastAt}/></>

@@ -1,16 +1,20 @@
+import {PageHeading} from './page-header.tsx';
+import {BatchToggle,ReaderBack,ReaderTask} from './reader-controls.tsx';
 import { AppTime } from './message-time.tsx';
 import { CredentialInput } from './credential-input.tsx';
 import { t, statusText } from './i18n.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { rpc } from './client.ts';
 import { mailProviders } from '../../../plugins/mail/providers.ts';
-import { Button, EmptyState, Icon, sameData, requestNavigation, useUnsavedChanges } from './ui.tsx';
-export function MailView({ data, act, setPage }: any) {
+import { Button, EmptyState, Icon, useConfirm, sameData, requestNavigation, useUnsavedChanges } from './ui.tsx';
+export function MailView({ data, act }: any) {
   const [tab, setTab] = useState('inbox'),
     [rows, setRows] = useState<any>({ accounts: [], messages: [], drafts: [] }),
     [account, setAccount] = useState(''),
     [query, setQuery] = useState(''),
-    [folder, setFolder] = useState(''),
+    [folder, setFolder] = useState(':inbox'),
+    [unread,setUnread] = useState(false),
+    [batch,setBatch] = useState(false),
     [checked, setChecked] = useState<string[]>([]),
     [moveTarget, setMoveTarget] = useState(''),
     [selected, setSelected] = useState<any>(),
@@ -19,6 +23,32 @@ export function MailView({ data, act, setPage }: any) {
     [issue, setIssue] = useState(''),
     [editing, setEditing] = useState<any>(),
     [draft, setDraft] = useState<any>();
+  const [tools,showTools]=useState(false);
+  const [exported,setExported]=useState<any>();
+  const [retrieving,setRetrieving]=useState(false);
+  const download=async(input:{id?:string;ids?:string[];part?:string;pdfOnly?:boolean})=>{
+    if(retrieving)return;
+    setRetrieving(true);setExported(undefined);
+    try{
+      const file=await act(()=>rpc('mail.download',input),'',false);
+      if(file)setExported(file);
+    }finally{setRetrieving(false)}
+  };
+  const activeAccount = account || (rows.accounts.length===1 ? rows.accounts[0].id : '');
+  const loadParts=async()=>{
+    if(retrieving||!selected)return;
+    setRetrieving(true);
+    const version=readRevision.current;
+    try{
+      const parts=await act(()=>rpc('mail.attachments',{id:selected.id}),'',false);
+      if(parts&&version===readRevision.current)setSelected({...selected,attachments:parts});
+    }finally{setRetrieving(false)}
+  };
+  const mailbox = folder===':inbox' ? undefined : folder || undefined;
+  const clearReading=()=>{readRevision.current++;setSelected(undefined);setReading(false)};
+  const clearSelection=()=>{setChecked([]);setMoveTarget('');setBatch(false)};
+  const changeScope=()=>{clearReading();clearSelection();setRows((old:any)=>({...old,messages:[],hasMore:false,cursor:undefined}))};
+  const organize=data.plugins.some((p:any)=>p.id==='mail-actions'&&p.enabled);
   const revision = useRef(0),
     readRevision = useRef(0),
     accountBaseline = useRef<any>(undefined),
@@ -40,8 +70,8 @@ export function MailView({ data, act, setPage }: any) {
       try {
         const result = await rpc('mail.list', {
           accountId: account || undefined,
-          mailbox: folder || undefined,
-          query,
+          mailbox, inboxOnly:folder===':inbox',unreadOnly:unread,
+          query:query.trim(),
           before: more ? rows.cursor : undefined,
         });
         if (version === revision.current)
@@ -55,7 +85,7 @@ export function MailView({ data, act, setPage }: any) {
         if (version === revision.current) setLoading(false);
       }
     },
-    [account, query, folder, rows.cursor],
+    [account, query, folder, unread, rows.cursor],
   );
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -70,7 +100,7 @@ export function MailView({ data, act, setPage }: any) {
       clearTimeout(timer);
       revision.current++;
     };
-  }, [account, query, folder]);
+  }, [account, query, folder, unread]);
   useEffect(() => {
     const listener = (event: any) => {
       if (['connection.ready', 'mail.updated'].includes(event.detail.type)) void loadRef.current();
@@ -82,6 +112,58 @@ export function MailView({ data, act, setPage }: any) {
     const result = await act(fn, message);
     if (result) await loadRef.current();
     return result;
+  };
+  const confirm = useConfirm();
+  const [undo,undoWith]=useState<{ids:string[];action:string}>();
+  const [resultNote,note]=useState('');
+  const [applying,apply]=useState(false);
+  const mailBusy=useRef(false);
+  // A direct click is the decision for a reversible flag change. External callers
+  // still need their own approval. Keep the frozen snapshot and per-item receipts.
+  async function saveDraft(quiet=false){
+    const result=await run(()=>rpc('mail.draft',{...draft,to:draft.to.split(/[,;；，]/).map((s:string)=>s.trim()).filter(Boolean)}),quiet?'':t('草稿已保存'));
+    if(!result)return;
+    const saved={...result,to:result.to.join(', ')};
+    draftBaseline.current=saved;
+    setDraft(saved);
+    return saved;
+  }
+  const performMail=async(action:string,ids:string[]=checked,reverting=false)=>{
+    if(mailBusy.current)return;
+    mailBusy.current=true;
+    apply(true);
+    note('');
+    try{
+      const flag=action==='read'||action==='unread';
+      const changed=flag?ids.filter(id=>{
+        const m=rows.messages.find((v:any)=>v.id===id);
+        return reverting||!m||!Array.isArray(m.flags)||m.flags.includes('\\Seen')!==(action==='read');
+      }):ids;
+      if(flag&&!changed.length){setChecked([]);note(t('邮件标记没有变化'));return;}
+      const send=action==='send';
+      const current=send&&(!draft.id||draftDirty)?await saveDraft(true):draft;
+      if(send&&!current)return;
+      const command={requestId:crypto.randomUUID(),action:send?{draftId:current.id}:
+        {ids:changed,action,...(action==='move'?{target:moveTarget}:{})}};
+      let confirmation:string|undefined;
+      if(!flag){
+        const preview=await act(()=>rpc('mail-actions.direct',command),'',false);
+        if(preview?.state!=='preview')return;
+        if(!await confirm({title:t(send?'确认发送邮件？':action==='trash'?'移至废纸篓？':action==='archive'?'归档邮件？':'移动邮件？'),
+          description:<div className="readable-pre">{preview.details.map((d:any,i:number)=><p key={i}>{t(d.label)} · {d.value}</p>)}</div>,
+          confirmLabel:t(send?'发送邮件':'确认'),danger:action==='trash'}))return;
+        confirmation=preview.revision;
+      }
+      const result=await run(()=>rpc('mail-actions.direct',{...command,confirmation}),'');
+      if(!result)return;
+      setChecked([]);
+      undoWith(undefined);
+      if(result.state==='succeeded'){
+        if(flag&&!reverting)undoWith({ids:changed,action:action==='read'?'unread':'read'});
+        if(send){setDraft(undefined);draftBaseline.current=undefined;}
+        note(t(send?'邮件已发送':'邮件已更新'));
+      }else note(t('部分操作尚未确认，请到处理记录核对，避免重复执行。'));
+    }finally{mailBusy.current=false;apply(false)}
   };
   const beginAccount = (value?: any) =>
     leave(() => {
@@ -111,11 +193,17 @@ export function MailView({ data, act, setPage }: any) {
     leave(() => {
       const initial = value
         ? { ...value, to: value.to.join(', ') }
-        : { accountId: account || rows.accounts[0]?.id, to: '', subject: '', text: '' };
+        : { accountId: activeAccount || rows.accounts[0]?.id, to: '', subject: '', text: '' };
       draftBaseline.current = initial;
       setDraft(initial);
       setTab('drafts');
     });
+  const replyTo = (message:any) => {
+    const addresses=String(message.from??'').match(/[\w.!#$%&'*+\-/=?^_\x60{|}~]+@[\w.-]+\.[a-z]{2,}/gi)??[];
+    const subject=String(message.subject??'');
+    beginDraft({accountId:message.accountId,to:addresses.length===1?addresses:[],
+      subject:/^re:/i.test(subject)?subject:'Re: '+subject,text:''});
+  };
   const field = (label: string, key: string, type = 'text', required = false) => (
     <label className="field">
       <span>{label}</span>
@@ -134,28 +222,36 @@ export function MailView({ data, act, setPage }: any) {
     </label>
   );
   return (
-    <div className="mail-page">
-      <div className="page-title page-title-actions">
+    <div className="mail-page reading-surface">
+      {resultNote&&<div role="status" className="row">{resultNote}
+        {undo&&<button className="text-button" disabled={applying} onClick={()=>performMail(undo.action,undo.ids,true)}>{t('撤销标记')}</button>}</div>}
+<PageHeading>      <div className="page-title page-title-actions">
         <div>
-          <h1>{t('邮箱工作台')}</h1>
+          <h1>{t(tab==='accounts'?'账户设置':'邮箱')}</h1>
         </div>
+        <div className="row">
+        <Button secondary onClick={()=>leave(()=>setTab(tab==='accounts'?(folder===':inbox'?'inbox':'folders'):'accounts'))}><Icon name="settings" size={16}/>{t(tab==='accounts'?'返回邮件':'账户设置')}</Button>
         <Button disabled={!rows.accounts.length} onClick={() => beginDraft()}>
           <Icon name="plus" size={16} />
           {t('写邮件')}
         </Button>
-      </div>
-      <div className="view-tabs" role="tablist" aria-label={t('邮件视图')}>
+        </div>
+      </div></PageHeading>
+      {tab!=='accounts'&&<div className="view-tabs" role="tablist" aria-label={t('邮件视图')}>
         {[
           ['inbox', '收件箱'],
+          ['folders', '全部邮件'],
           ['drafts', '草稿与发送'],
-          ['accounts', '账户设置'],
         ].map(([id, label]) => (
           <button
             key={id}
             role="tab"
             aria-selected={tab === id}
             className={tab === id ? 'selected' : ''}
-            onClick={() => leave(() => setTab(id))}
+            onClick={() => {if(tab!==id)leave(() => {
+              if(id!=='drafts'){changeScope();setFolder(id==='inbox'?':inbox':'');setUnread(false)}
+              setTab(id)
+            })}}
           >
             {t(label)}
             {id === 'drafts' && rows.drafts.length > 0 && (
@@ -163,22 +259,23 @@ export function MailView({ data, act, setPage }: any) {
             )}
           </button>
         ))}
-      </div>
+      </div>}
       {issue && (
         <div className="error" role="alert">
           {issue}
         </div>
       )}
-      {tab === 'inbox' && (
+      {(tab === 'inbox'||tab==='folders') && (
         <>
-          <div className="mail-tools">
+          {selected&&!batch&&<button className="quiet-control filter-toggle" aria-expanded={tools} onClick={()=>showTools(v=>!v)}><Icon name="search" size={15}/>{t('搜索与筛选')}{query?' · '+query:''}</button>}
+          <div className="mail-tools" hidden={!!selected&&!tools&&!batch}>
             <label className="search-control">
               <Icon name="search" size={16} />
               <input
                 aria-label={t('搜索邮件')}
                 placeholder={t('搜索主题、发件人或已读正文')}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {changeScope();setQuery(e.target.value)}}
               />
             </label>
             <select
@@ -186,9 +283,8 @@ export function MailView({ data, act, setPage }: any) {
               value={account}
               onChange={(e) => {
                 setAccount(e.target.value);
-                setFolder('');
-                setChecked([]);
-                setSelected(undefined);
+                setFolder(tab==='inbox'?':inbox':'');
+                changeScope();
               }}
             >
               <option value="">{t('全部账户')}</option>
@@ -198,18 +294,17 @@ export function MailView({ data, act, setPage }: any) {
                 </option>
               ))}
             </select>
-            {account && (
+            {activeAccount && tab==='folders' && (
               <select
                 aria-label={t('邮件文件夹')}
                 value={folder}
                 onChange={(e) => {
                   setFolder(e.target.value);
-                  setChecked([]);
-                  setSelected(undefined);
+                  changeScope();
                 }}
               >
                 <option value="">{t('全部已同步文件夹')}</option>
-                {(rows.accounts.find((a: any) => a.id === account)?.folders ?? []).map((f: any) => (
+                {(rows.accounts.find((a: any) => a.id === activeAccount)?.folders ?? []).map((f: any) => (
                   <option key={f.path} value={f.path}>
                     {f.name}
                   </option>
@@ -218,44 +313,45 @@ export function MailView({ data, act, setPage }: any) {
             )}
             <Button
               secondary
-              disabled={!account || loading}
-              title={!account ? t('先选择一个账户') : ''}
+              disabled={!activeAccount || loading}
+              title={!activeAccount ? t('先选择一个账户') : ''}
               onClick={() =>
                 run(
-                  () => rpc('mail.sync', { accountId: account, mailbox: folder || undefined }),
-                  t('元数据已同步'),
+                  () => rpc('mail.sync', { accountId: activeAccount, mailbox: folder===':inbox'?rows.accounts.find((a:any)=>a.id===activeAccount)?.mailbox:mailbox }),
+                  t('邮件已同步'),
                 )
               }
             >
               <Icon name="review" size={15} />
               {t('同步')}
             </Button>
-            <Button secondary disabled={loading} onClick={() => loadRef.current()}>
-              {t('刷新')}
-            </Button>
+            <button className="secondary" aria-pressed={unread} onClick={()=>{changeScope();setUnread(!unread)}}>{t('只看未读')}</button>
+            <BatchToggle active={batch} onChange={v=>{clearSelection();setBatch(v)}}/>
           </div>
+          {retrieving&&<p role="status" className="muted">{t('正在下载附件…')}</p>}
+          {exported&&<div className="mail-export" role="status">
+            <span>{exported.name} · {t('已保存 {count} 个文件',{count:exported.count})}
+              {exported.duplicates>0&&' · '+t('已去重 {count} 个',{count:exported.duplicates})}
+              {exported.skippedMessages>0&&' · '+t('{count} 封没有匹配附件',{count:exported.skippedMessages})}
+            </span>
+            {'__TAURI_INTERNALS__' in window?<button className="text-button" onClick={()=>act(()=>rpc('mail.revealDownload',{folderId:exported.folderId}),'',false)}>{t('在文件夹中显示')}</button>:<code>{exported.path}</code>}
+            <button className="icon-button" aria-label={t('关闭')} onClick={()=>setExported(undefined)}><Icon name="close" size={15}/></button>
+          </div>}
           {checked.length > 0 && (
             <div className="selection-toolbar">
               <strong>
                 {t('已选择')} {checked.length}
               </strong>
+              <Button secondary disabled={retrieving} onClick={()=>download({ids:checked,pdfOnly:true})}>{t('打包 PDF')}</Button>
+              <Button secondary disabled={retrieving} onClick={()=>download({ids:checked})}>{t('打包全部附件')}</Button>
+              <small>{t('同一账号最多选择 20 封')}</small>
+              {organize&&<>
               {['read', 'unread', 'archive', 'trash'].map((action) => (
                 <Button
                   secondary
                   key={action}
-                  disabled={!data.plugins.some((p: any) => p.id === 'mail-actions' && p.enabled)}
-                  onClick={() =>
-                    run(async () => {
-                      const a = await rpc('mail-actions.organize', {
-                        ids: checked,
-                        action,
-                        requestId: crypto.randomUUID(),
-                      });
-                      setChecked([]);
-                      setPage('approvals');
-                      return a;
-                    }, t('已提交审批'))
-                  }
+                  disabled={applying||!data.plugins.some((p: any) => p.id === 'mail-actions' && p.enabled)}
+                  onClick={() => void performMail(action)}
                 >
                   {t(
                     (
@@ -275,7 +371,7 @@ export function MailView({ data, act, setPage }: any) {
                 onChange={(e) => setMoveTarget(e.target.value)}
               >
                 <option value="">{t('选择目标文件夹')}</option>
-                {(rows.accounts.find((a: any) => a.id === account)?.folders ?? []).map((f: any) => (
+                {(rows.accounts.find((a: any) => a.id === activeAccount)?.folders ?? []).map((f: any) => (
                   <option key={f.path} value={f.path}>
                     {f.name}
                   </option>
@@ -283,31 +379,20 @@ export function MailView({ data, act, setPage }: any) {
               </select>
               <Button
                 secondary
-                disabled={!moveTarget}
-                onClick={() =>
-                  run(async () => {
-                    const a = await rpc('mail-actions.organize', {
-                      ids: checked,
-                      action: 'move',
-                      target: moveTarget,
-                      requestId: crypto.randomUUID(),
-                    });
-                    setPage('approvals');
-                    setChecked([]);
-                    return a;
-                  }, t('已提交审批'))
-                }
+                disabled={!moveTarget||applying}
+                onClick={()=>void performMail('move')}
               >
                 {t('移动')}
-              </Button>
+              </Button></>}
             </div>
           )}
-          <div className="mail-layout">
+          <div className={'mail-layout reader-split'+(selected?' reading':'')}>
             <div className="mail-items" aria-busy={loading}>
               {rows.messages.map((mail: any) => (
-                <div className="mail-select-row" key={mail.id}>
-                  <input
+                <div className={'mail-select-row'+(batch?' selecting':'')} key={mail.id}>
+                  {batch&&<input
                     type="checkbox"
+                    disabled={!checked.includes(mail.id)&&(checked.length>=20||checked.length>0&&rows.messages.find((m:any)=>m.id===checked[0])?.accountId!==mail.accountId)}
                     aria-label={t('选择邮件') + ' ' + mail.subject}
                     checked={checked.includes(mail.id)}
                     onChange={(e) =>
@@ -317,7 +402,7 @@ export function MailView({ data, act, setPage }: any) {
                           : checked.filter((id) => id !== mail.id),
                       )
                     }
-                  />
+                  />}
                   <button
                     key={mail.id}
                     className={
@@ -327,9 +412,9 @@ export function MailView({ data, act, setPage }: any) {
                     }
                     onClick={async () => {
                       const version = ++readRevision.current;
-                      setSelected(mail);
+                      setSelected(mail);showTools(false);
                       setReading(true);
-                      const full = await act(() => rpc('mail.read', { id: mail.id }), '');
+                      const full = await act(() => rpc('mail.read', { id: mail.id }), '',false);
                       if (version === readRevision.current) {
                         if (full) setSelected(full);
                         setReading(false);
@@ -341,9 +426,9 @@ export function MailView({ data, act, setPage }: any) {
                       <AppTime at={mail.date}/>
                     </div>
                     <b>{mail.subject || t('（无主题）')}</b>
-                    <small>
+                    <small className={mail.attachmentCount?'attachment-count':''}>
                       {rows.accounts.find((a: any) => a.id === mail.accountId)?.name}
-                      {mail.bodyCached ? t(' · 已缓存正文') : ''}
+                      {tab==='folders'?' · '+mail.mailbox:''}
                       {mail.attachmentCount ? ' · ' + mail.attachmentCount + t(' 个附件') : ''}
                     </small>
                   </button>
@@ -355,7 +440,7 @@ export function MailView({ data, act, setPage }: any) {
                   title={rows.accounts.length ? t('没有匹配的邮件') : t('还没有邮件账户')}
                 >
                   {rows.accounts.length
-                    ? t('选择账户同步元数据，或换个检索词。')
+                    ? t('可以切换文件夹、清除筛选或同步邮件。')
                     : <Button onClick={() => leave(() => { setTab('accounts'); beginAccount(); })}>{t('添加邮箱账户')}</Button>}
                 </EmptyState>
               )}
@@ -367,28 +452,28 @@ export function MailView({ data, act, setPage }: any) {
               )}
               {rows.hasMore && (
                 <Button secondary disabled={loading} onClick={() => loadRef.current(true)}>
-                  {t('加载更多缓存记录')}
+                  {t('加载更多')}
                 </Button>
               )}
               <div className="mail-list-footer">
                 <span>
                   {rows.messages.length} {t('封已加载')}
                 </span>
-                {account && (
+                {activeAccount && (
                   <button
                     className="text-button"
                     onClick={() =>
                       run(
                         () =>
                           rpc('mail.backfill', {
-                            accountId: account,
-                            mailbox: folder || undefined,
+                            accountId: activeAccount,
+                            mailbox,
                           }),
                         t('已向前加载一批历史元数据'),
                       )
                     }
                   >
-                    {t('补载历史元数据')}
+                    {t('加载更早的邮件')}
                   </button>
                 )}
               </div>
@@ -397,8 +482,10 @@ export function MailView({ data, act, setPage }: any) {
               {selected ? (
                 <>
                   <div className="mail-reader-heading">
-                    <span className="eyebrow">{t('邮件正文')}</span>
-                    <h2>{selected.subject || t('（无主题）')}</h2>
+                    <div className="reader-controls">
+                      <ReaderBack back={clearReading}/>
+                      <details className="mail-envelope" key={selected.id}>
+                        <summary>{selected.from?.replace(/<.*>/,'').trim()||selected.from}</summary>
                     <p>
                       {t('发件人：')}
                       {selected.from}
@@ -409,24 +496,43 @@ export function MailView({ data, act, setPage }: any) {
                         {selected.to}
                       </p>
                     )}
-                    <p><AppTime at={selected.date}/></p>
+                      </details>
+                      <AppTime at={selected.date}/>
+                    </div>
+                    <h2>{selected.subject || t('（无主题）')}</h2>
                   </div>
                   {reading ? (
                     <div className="chat-loading">
                       <span className="spinner" />
                       {t('正在读取正文')}
                     </div>
-                  ) : selected.text !== undefined ? (
-                    <pre className="mail-body">{selected.text || t('（空正文）')}</pre>
+                  ) : selected.text !== undefined||selected.bodyOmitted ? (
+                    <>
+                      {selected.bodyOmitted?<p>{t('正文过大，已单独加载附件清单。')}</p>:<pre className="mail-body">{selected.text || t('（空正文）')}</pre>}
+                      {!!selected.attachments?.length&&<div className="mail-attachments">
+                        {selected.attachments.some((a:any)=>!a.part)&&<button className="text-button" disabled={retrieving} onClick={loadParts}>{t('连接邮箱获取附件')}</button>}
+                        <div className="row between"><strong>{t('附件')} · {selected.attachments.length}</strong>
+                        {selected.attachments.length>1&&<button className="text-button" disabled={retrieving} onClick={()=>download({id:selected.id})}>{t('打包全部附件')}</button>}</div>
+                        {selected.attachments.map((a:any,i:number)=><div className="mail-file-row" key={a.part??i}>
+                          <span>{a.name||a.type}</span>
+                          {a.part&&<button className="text-button" disabled={!a.part||retrieving} onClick={()=>download({id:selected.id,part:a.part})}>{t(a.part?'下载附件':'附件不可用')}</button>}
+                        </div>)}
+                      </div>}
+
+                    </>
                   ) : (
                     <EmptyState title={t('正文未能读取')} icon="mail">
                       {t('重新选择此邮件可以再试一次。')}
                     </EmptyState>
                   )}
+                  <div className="row wrap reader-reply">
+                    <Button onClick={()=>replyTo(selected)}>{t('回复')}</Button>
+                        <ReaderTask goal={t('请整理这封邮件的要点和待办：{subject}（邮件：{id}）',{subject:selected.subject||t('（无主题）'),id:selected.id})}/>
+                  </div>
                 </>
               ) : (
                 <EmptyState title={t('选择一封邮件')} icon="mail">
-                  {t('只在你打开邮件时读取正文，不自动加载外部图片。')}
+                  {t('选择左侧邮件，查看正文和附件信息。')}
                 </EmptyState>
               )}
             </div>
@@ -629,7 +735,7 @@ export function MailView({ data, act, setPage }: any) {
                 </details>
                 <div className="form-actions">
                   <Button type="submit">{t('保存账户')}</Button>
-                  <Button secondary onClick={() => setEditing(undefined)}>
+                  <Button secondary onClick={() => leave(() => setEditing(undefined))}>
                     {t('取消')}
                   </Button>
                 </div>
@@ -640,7 +746,7 @@ export function MailView({ data, act, setPage }: any) {
       )}
       {tab === 'drafts' && (
         <div className="mail-account-layout">
-          <div className="card">
+          <div className="card mail-drafts">
             <h2>{t('草稿与发送回执')}</h2>
             {rows.drafts.map((d: any) => (
               <button className="document-row" key={d.id} onClick={() => beginDraft(d)}>
@@ -655,7 +761,7 @@ export function MailView({ data, act, setPage }: any) {
             ))}
             {!rows.drafts.length && (
               <EmptyState title={t('还没有草稿')} icon="mail">
-                {t('写好内容后保存，发送前仍需核对审批。')}
+                {t('写好内容后保存，发送前可核对收件人和正文。')}
               </EmptyState>
             )}
           </div>
@@ -664,29 +770,16 @@ export function MailView({ data, act, setPage }: any) {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  const result = await run(
-                    () =>
-                      rpc('mail.draft', {
-                        ...draft,
-                        to: draft.to
-                          .split(/[,;；，]/)
-                          .map((s: string) => s.trim())
-                          .filter(Boolean),
-                      }),
-                    t('草稿已保存'),
-                  );
-                  if (result) {
-                    const saved = { ...result, to: result.to.join(', ') };
-                    draftBaseline.current = saved;
-                    setDraft(saved);
-                  }
+                  if(mailBusy.current)return;
+                  mailBusy.current=true;apply(true);
+                  try{await saveDraft()}finally{mailBusy.current=false;apply(false)}
                 }}
               >
                 <h2>{draft.id ? t('查看与编辑草稿') : t('撰写邮件')}</h2>
                 <label className="field">
                   <span>{t('发件账户')}</span>
                   <select
-                    disabled={draft.state && draft.state !== 'draft'}
+                    disabled={applying||draft.state && draft.state !== 'draft'}
                     value={draft.accountId}
                     onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
                   >
@@ -704,7 +797,7 @@ export function MailView({ data, act, setPage }: any) {
                     multiple
                     required
                     aria-label={t('邮件收件人')}
-                    disabled={draft.state && draft.state !== 'draft'}
+                    disabled={applying||draft.state && draft.state !== 'draft'}
                     value={draft.to}
                     placeholder={t('多个地址以英文逗号分隔')}
                     onChange={(e) => setDraft({ ...draft, to: e.target.value })}
@@ -714,7 +807,7 @@ export function MailView({ data, act, setPage }: any) {
                   <span>{t('主题')}</span>
                   <input
                     aria-label={t('邮件主题')}
-                    disabled={draft.state && draft.state !== 'draft'}
+                    disabled={applying||draft.state && draft.state !== 'draft'}
                     value={draft.subject}
                     onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
                   />
@@ -723,7 +816,7 @@ export function MailView({ data, act, setPage }: any) {
                   <span>{t('正文')}</span>
                   <textarea
                     aria-label={t('邮件正文')}
-                    disabled={draft.state && draft.state !== 'draft'}
+                    disabled={applying||draft.state && draft.state !== 'draft'}
                     rows={10}
                     value={draft.text}
                     onChange={(e) => setDraft({ ...draft, text: e.target.value })}
@@ -731,23 +824,17 @@ export function MailView({ data, act, setPage }: any) {
                 </label>
                 {(!draft.state || draft.state === 'draft') && (
                   <div className="form-actions">
-                    <Button type="submit">{t('保存草稿')}</Button>
-                    {draft.id && (
+                    <Button type="submit" secondary disabled={applying}>{t('保存草稿')}</Button>
+                    {(
                       <Button
-                        secondary
+                        type="button"
                         disabled={
-                          draftDirty ||
+                          applying || !draft.to.trim() ||
                           !data.plugins.some((p: any) => p.id === 'mail-actions' && p.enabled)
                         }
-                        onClick={async () => {
-                          const result = await run(
-                            () => rpc('mail-actions.propose', { draftId: draft.id }),
-                            t('已提交审批'),
-                          );
-                          if (result) setPage('approvals');
-                        }}
+                        onClick={()=>void performMail('send')}
                       >
-                        {t('申请发送审批')}
+                        {t('去核对')}
                         <Icon name="arrow" size={14} />
                       </Button>
                     )}
@@ -755,16 +842,14 @@ export function MailView({ data, act, setPage }: any) {
                 )}
                 {draft.state === 'unknown' && (
                   <p className="warning">
-                    {t('发送结果待核对，不会自动重发。请到审批页检查回执。')}
+                    {t('请到通知中心核对发送结果。')}
                   </p>
                 )}
-                {draftDirty && draft.id && (
-                  <p className="muted">{t('修改后请先保存，再申请审批。')}</p>
-                )}
+                {!data.plugins.some((p:any)=>p.id==='mail-actions'&&p.enabled)&&<p className="muted">{t('启用邮件操作后即可核对发送。')}</p>}
               </form>
             ) : (
               <EmptyState title={t('继续一封草稿，或写一封新邮件')} icon="mail">
-                {t('这里不会直接发送，最后一步由你在审批页确认。')}
+                {t('发送前可在这里核对收件人和正文。')}
               </EmptyState>
             )}
           </div>

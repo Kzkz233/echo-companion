@@ -234,7 +234,7 @@ try {
       }),
     );
   const before = await positions();
-  for (const name of ['后台工作会话', '伙伴资料', '任务', '聊天']) {
+  for (const name of ['任务', '聊天']) {
     await tabs.getByRole('tab', { name, exact: true }).click();
     await tabs.getByRole('tab', { name, exact: true, selected: true }).waitFor();
     assert.deepEqual(await positions(), before, 'Parent navigation moved on child selection');
@@ -253,6 +253,7 @@ try {
   const mainLabel = await invoke(main, 'plugin:window|is_maximized', { label: 'main' });
   assert.equal(mainLabel, false);
   await main.locator('.role-topbar').getByRole('button', { name: '配置伙伴', exact: true }).click();
+  await main.getByRole('dialog',{name:'伙伴偏好'}).getByRole('button',{name:'全部伙伴设置'}).click();
   const field = main.locator('.character-wizard input:visible').first();
   await field.fill('尚未保存的隔离编辑');
   await main.locator('.window-close').click();

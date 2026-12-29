@@ -150,7 +150,7 @@ export class Knowledge {
                   Boolean(JSON.parse(d.metadata).archived) === Boolean(scoped.archived) &&
                   (!scoped.documentIds || scoped.documentIds.includes(d.id)) &&
                   (scoped.kind === 'all' || d.kind === (scoped.kind ?? 'knowledge')) &&
-                  (!scoped.folder ||
+                  (scoped.folder === undefined || (!scoped.folder && !scoped.folderExact) ||
                     (scoped.folderExact
                       ? (d.logical_path ?? '').split('/').slice(0, -1).join('/') === scoped.folder
                       : (d.logical_path ?? '').startsWith(scoped.folder + '/'))),
@@ -304,7 +304,7 @@ export class Knowledge {
         source: doc.source,
         sourceChanged: Boolean((doc.metadata.legacy as any)?.sourceChanged),
       };
-    if (!doc.source) return { state: 'note' };
+    if (!doc.source) return { state: doc.sourceFileId ? 'snapshot' : 'note' };
     try {
       const path = await realpath(doc.source),
         info = await stat(path);
@@ -590,7 +590,7 @@ export class Knowledge {
           parsed: { jobId: job.id, plan: job.plan, segments: parsed.segments, blocks: parsed.blocks, assessment: parsed.assessment },
           path:
             job.folder === undefined
-              ? undefined
+              ? job.writer || job.revision ? undefined : job.documentId + '.md'
               : [job.folder, job.documentId + '.md'].filter(Boolean).join('/'),
         },
         job.writer,
@@ -823,7 +823,7 @@ export class Knowledge {
             '搜索资料。将结果的 id 传给 knowledge_read 可从命中位置阅读，也可传 documentId 和 vaultId 读取原文。',
           owner: 'knowledge',
           permission: 'knowledge.read',
-          mcp: true,
+          agentTool: true,
           input: z.object({
             query: z.string().min(1).max(10000),
             ...searchScope.shape,
@@ -836,7 +836,7 @@ export class Knowledge {
           description: '工作台高级搜索，可调整候选词、检索策略与重排',
           owner: 'knowledge',
           permission: 'knowledge.read',
-          mcp: false,
+          agentTool: false,
           input: z.object({
             query: z.string().min(1).max(10000),
             ...searchScope.shape,
@@ -867,7 +867,7 @@ export class Knowledge {
           input: z.ZodType,
           permission: string,
           run: (v: any, signal: AbortSignal, caller: Caller) => any,
-          mcp = true,
+          agentTool = true,
         ) =>
           registry.register({
             name,
@@ -876,7 +876,7 @@ export class Knowledge {
             output: z.any(),
             permission,
             owner: 'knowledge',
-            mcp,
+            agentTool,
             run: (v, c, s) => run(v, s, c),
           });
         op(
@@ -999,6 +999,24 @@ export class Knowledge {
           (v) => this.reparse(v),
           false,
         );
+        op('knowledge.parseOriginal','从已归档文件建立知识页',
+          z.object({vaultId:id,fileId:id,hash:z.string().regex(/^[a-f0-9]{64}$/),requestId:id,folder:z.string().max(1000).optional()}),
+          'knowledge.write',v=>this.enqueue(async()=>{
+            this.files.assertWrite(v.vaultId);
+            const original=await this.files.original(v.vaultId,v.fileId,v.hash);
+            const key='original:'+v.fileId+':'+v.hash;
+            const folder=v.folder===undefined?undefined:logicalEntryPath(v.folder);
+            const prior=this.priorRequest(v.requestId,v.vaultId,key,folder,undefined);
+            if(prior)return prior;
+            const db=await this.files.database(v.vaultId);
+            invariant(db.db.prepare('SELECT 1 FROM files WHERE id=? AND object_hash=?').get(v.fileId,v.hash),'source_changed','原件版本已变，请刷新后再试。');
+            const entry=db.db.prepare('SELECT id,source_hash FROM entries WHERE source_file_id=?').get(v.fileId);
+            if(entry){
+              invariant(entry.source_hash===v.hash,'source_changed','已有其他版本，请在原知识页中重解析。');
+              return {reused:true,documentId:entry.id};
+            }
+            return this.createImport(original,v.requestId,undefined,folder,key);
+          }),false);
         op(
           'knowledge.import-job',
           '保存原件并开始可恢复解析',
@@ -1083,7 +1101,7 @@ export class Knowledge {
           'knowledge.read',
           async (v, signal, caller) => {
             const result = await this.collections(v.vaultId, v.collectionId, signal);
-            if (!result.documentIds || caller.kind !== 'mcp') return result;
+            if (!result.documentIds || caller.kind !== 'agent') return result;
             const allowed = new Set((await this.list(v.vaultId, caller)).map((entry) => entry.id));
             return { ...result, documentIds: result.documentIds.filter((id) => allowed.has(id)) };
           },

@@ -108,7 +108,7 @@ try {
   assert.equal(await page.getByRole('combobox', { name:'通道类型' }).locator('option[value="avatar.bubble"]').count(), 0);
   await page.getByLabel('外部联系人（如 c2c:openid）', { exact: true }).fill('c2c:fixture-qq');
   await page.getByRole('button', { name: '保存绑定', exact: true }).click();
-  const qqBinding = page.getByText('qq.bot · c2c:fixture-qq', { exact: true }).locator('..');
+  const qqBinding = page.getByText('QQ 私聊', { exact: true }).locator('..');
   await qqBinding.getByRole('button', { name: '编辑', exact: true }).click();
   const savedBinding = page.waitForResponse(response => response.url().endsWith('/rpc') &&
     response.request().postDataJSON()?.method === 'channels.bind');
@@ -129,7 +129,7 @@ try {
   const task = page.locator('.task-configuration');
   if (!await task.isVisible()) await page.getByRole('button', { name: /Watch fixture/ }).click();
   await expect(task.locator('.task-model-preview')).toContainText('使用主会话模型');
-  await task.getByText('高级任务设置', { exact: true }).click();
+  await expect(task.getByLabel('视觉模型', { exact:true })).toBeVisible();
   await task.getByLabel('视觉模型', { exact: true }).selectOption('main');
   await expect(task.locator('.task-model-preview')).toContainText('fixture-language · Main language · 任务指定');
   await task.getByRole('checkbox', { name: '启用任务', exact: true }).check();
@@ -158,7 +158,7 @@ try {
 
   await page.getByRole('tab', { name: '任务', exact: true }).click();
   await page.getByRole('heading', { name: '任务', exact: true }).waitFor();
-  await page.getByRole('tab', { name: '自动化', exact: true }).click();
+  await page.getByRole('tab', { name: '任务安排', exact: true }).click();
   assert.equal(await page.getByRole('tab', { name: '聊天表情', exact: true }).count(), 0);
   await page.getByRole('button', { name: '添加自动化', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
@@ -176,8 +176,8 @@ try {
   await page.getByRole('tab', { name: '聊天', exact: true }).waitFor();
   assert.equal(app.reviews.tasks().filter((task) => task.personaId === 'mira').length,2);
   await page.getByRole('tab', { name: '任务', exact: true }).click();
-  await page.getByRole('tab', { name: '自动化', exact: true }).click();
-  await page.locator('.task-record').filter({hasText:'Long review'}).waitFor();
+  await page.getByRole('tab', { name: '任务安排', exact: true }).click();
+  await page.locator('.board-row').filter({hasText:'Long review'}).waitFor();
   await page.screenshot({ path: join(project, 'test-results/tasks-current.png') });
   await page.getByRole('tab', { name: '子任务', exact: true }).click();
   await page.getByRole('tab', { name: '非活跃', exact: true }).click();
@@ -188,7 +188,7 @@ try {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = await popupPromise;
   settings.on('pageerror', (error) => errors.push(error.message));
-  await settings.getByRole('heading', { name: '扩展', exact: true }).waitFor();
+  await settings.getByRole('tab', { name: '组件与插件', exact: true }).waitFor();
   await settings.locator('[data-plugin="mail"]').click();
   await settings.getByLabel('整理时回看天数（已读正文始终可纳入）', { exact: true }).waitFor();
   assert.equal(await settings.getByText('邮件提醒规则', { exact: true }).count(), 0);
@@ -204,25 +204,17 @@ try {
   await settings.locator('[data-plugin="knowledge"]').click();
   await settings.getByLabel('解析提供方', { exact: true }).waitFor();
   await settings.screenshot({ path: join(project, 'test-results/product-documents.png') });
-  await settings.locator('nav [data-section="connections"]').click();
-  await settings.getByRole('heading', { name: '模型服务', exact: true }).first().waitFor();
-  for (const filter of ['语义索引模型','重排模型']) {
-    await settings.getByRole('button', { name: filter, exact: true }).click();
-    await expect(settings.locator('.model-services-overview')).not.toContainText('Main language');
-  }
-  await settings.getByRole('button', { name: '语言与视觉模型', exact: true }).click();
-  await expect(settings.locator('.model-services-overview')).not.toContainText('DSH task');
-  await settings.getByRole('button', { name: '添加服务', exact: true }).click();
-  await settings.getByRole('button', { name: '其他接入器', exact: true }).click();
-  await settings.getByLabel('服务名称', { exact: true }).fill('Local fixture');
-  await settings.getByLabel('API Base URL', { exact: true }).fill(endpoint);
-  await settings.getByRole('button', { name: '保存服务', exact: true }).click();
-  await settings.getByRole('button', { name: '选择可用模型', exact: true }).click();
-  await settings.getByLabel('API 模型', { exact: true }).selectOption('fixture-vision');
-  await settings.getByLabel('模型配置名称', { exact: true }).fill('Vision fixture');
-  await settings.getByRole('button', { name: '保存模型', exact: true }).click();
-  await settings.waitForTimeout(200);
-  assert(app.router.inference.models().some((model) => model.model === 'fixture-vision'));
+  assert.equal(await settings.locator('nav [data-section="connections"]').count(),0);
+  await settings.locator('nav [data-section="system"]').click();
+  await settings.getByRole('tab',{name:'资源总览',exact:true}).click();
+  await settings.getByRole('heading',{name:'资源总览',exact:true}).waitFor();
+  await expect(settings.locator('.resource-list')).toContainText('Main language');
+  await expect(settings.getByRole('button',{name:'更新密钥'}).first()).toBeVisible();
+  await expect(settings.locator('.resource-list')).toContainText('DSH task');
+  assert.equal(await settings.getByRole('button',{name:'添加服务'}).count(),0);
+  await settings.getByRole('searchbox',{name:'搜索模型、服务或使用位置'}).fill('Main language');
+  await expect(settings.locator('.resource-list')).not.toContainText('DSH task');
+  await settings.getByRole('searchbox',{name:'搜索模型、服务或使用位置'}).fill('');
   await settings.screenshot({ path: join(project, 'test-results/product-model-services.png') });
   await settings.setViewportSize({ width: 900, height: 800 });
   await settings.screenshot({ path: join(project, 'test-results/product-model-services-narrow.png') });

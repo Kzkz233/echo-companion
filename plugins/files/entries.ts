@@ -72,10 +72,10 @@ export class Entries {
     const ids=[...new Set(documentIds)];
     for(let offset=0;offset<ids.length;offset+=200) {
       const batch=ids.slice(offset,offset+200);
-      const fields=reader?.kind==='mcp' ? 'id,title,kind,logical_path,metadata' : 'id,title';
+      const fields=reader?.kind==='agent' ? 'id,title,kind,logical_path,metadata' : 'id,title';
       const rows=db.prepare('SELECT '+fields+' FROM entries WHERE id IN ('+batch.map(()=>'?').join(',')+')').all(...batch) as {id:string;title:string;kind:string;logical_path?:string;metadata?:string}[];
       for(const row of rows) {
-        if (reader?.kind!=='mcp' || canReadEntry({kind:row.kind,logicalPath:row.logical_path,metadata:JSON.parse(row.metadata ?? '{}')},reader)) result.set(row.id,row.title);
+        if (reader?.kind!=='agent' || canReadEntry({kind:row.kind,logicalPath:row.logical_path,metadata:JSON.parse(row.metadata ?? '{}')},reader)) result.set(row.id,row.title);
       }
     }
     return result;
@@ -128,7 +128,7 @@ export class Entries {
           meta.sourceUnavailable ||
           Boolean(meta.archived) !== Boolean(filter.archived) ||
           (filter.kind !== 'all' && doc.kind !== (filter.kind ?? 'knowledge')) ||
-          (filter.folder &&
+          (filter.folder !== undefined && (filter.folder || filter.folderExact) &&
             (filter.folderExact
               ? (doc.logical_path ?? '').split('/').slice(0, -1).join('/') !== filter.folder
               : !(doc.logical_path ?? '').startsWith(filter.folder + '/')))

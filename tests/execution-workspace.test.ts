@@ -1,4 +1,3 @@
-import { fakeDshPolicyAck } from './helpers.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -8,10 +7,8 @@ import { internal } from '../packages/kernel/registry.ts';
 import { EchoError, profileSchema } from '../packages/contracts/index.ts';
 import { characterDraft } from '../plugins/persona/character-contracts.ts';
 import { seedProfile } from '../scripts/inference-fixture.ts';
-import { codexEvent, dshEvent, piEvent } from '../packages/backends/execution-events.ts';
-import { CodexBackend } from '../packages/backends/codex.ts';
+import { piEvent } from '../packages/backends/execution-events.ts';
 import { PiBackend } from '../packages/backends/pi.ts';
-import { DshBackend } from '../packages/backends/dsh.ts';
 import { createServer } from 'node:http';
 
 test('subtask authorization exports without local grants and rejects injected resource bindings', async (t) => {
@@ -434,29 +431,7 @@ test('workers return one event-driven handoff and only the parent can accept ver
   assert.equal(parent.calls.length, 1);
 });
 
-test('native event mappings retain commands, diffs, DSH settlements and Pi tool progress', () => {
-  assert.equal(
-    codexEvent('item/completed', {
-      item: {
-        id: 'c',
-        type: 'commandExecution',
-        command: 'test',
-        status: 'completed',
-        exitCode: 0,
-        aggregatedOutput: 'PASS',
-      },
-    })?.kind,
-    'command',
-  );
-  assert.equal(codexEvent('turn/diff/updated', { diff: 'diff content' })?.text, 'diff content');
-  assert.equal(
-    dshEvent({
-      type: 'assistant/message',
-      seq: 2,
-      data: { message: { content: [{ type: 'text', text: 'Settled' }] } },
-    })?.text,
-    'Settled',
-  );
+test('Pi tool progress retains the completion state', () => {
   assert.equal(
     piEvent({
       type: 'tool_execution_end',
@@ -466,42 +441,6 @@ test('native event mappings retain commands, diffs, DSH settlements and Pi tool 
     })?.state,
     'completed',
   );
-});
-
-test('Codex wire accepts steering on the active turn and streams native command and diff items', async (t) => {
-  const app = await setup(t),
-    script = join(app.runtime, 'codex-execution.mjs');
-  await writeFile(
-    script,
-    `import readline from 'node:readline';const send=v=>console.log(JSON.stringify(v));for await(const line of readline.createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.id===undefined)continue;let result={};if(m.method==='model/list')result={data:[{id:'test',model:'test',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'}]}]};if(m.method==='thread/start')result={thread:{id:'native'}};if(m.method==='turn/start')result={turn:{id:'active'}};send({id:m.id,result});if(m.method==='turn/start'){send({method:'item/started',params:{threadId:'native',turnId:'active',item:{id:'cmd',type:'commandExecution',command:'fixture'}}});}if(m.method==='turn/steer'){if(m.params.expectedTurnId!=='active')throw Error('Wrong turn');send({method:'item/completed',params:{threadId:'native',turnId:'active',item:{id:'cmd',type:'commandExecution',command:'fixture',status:'completed',exitCode:0,aggregatedOutput:'PASS'}}});send({method:'turn/diff/updated',params:{threadId:'native',turnId:'active',diff:'sample diff'}});send({method:'item/completed',params:{threadId:'native',turnId:'active',item:{id:'answer',type:'agentMessage',text:'Steered answer'}}});send({method:'turn/completed',params:{threadId:'native',turn:{id:'active',status:'completed'}}});}}`,
-  );
-  const backend = new CodexBackend(app.runtime, app.store);
-  app.router.backends.set('codex', backend);
-  const profile = profileSchema.parse({
-    id: 'wire',
-    name: 'Wire',
-    kind: 'codex',
-    command: process.execPath,
-    args: [script],
-  });
-  const sessionId = await backend.createSession(profile, [], new AbortController().signal);
-  let ready = false;
-  const items: any[] = [];
-  const pending = backend.generate({
-    profile,
-    sessionId,
-    messages: [{ role: 'user', text: 'Start' }],
-    requestId: 'wire-run',
-    signal: AbortSignal.timeout(8000),
-    onNativeRun: () => (ready = true),
-    onItem: (item) => items.push(item),
-  });
-  void pending.catch(() => {});
-  await until(() => ready);
-  await backend.steer({ requestId: 'wire-run', text: 'New instruction' });
-  assert.equal((await pending).text, 'Steered answer');
-  assert(items.some((item) => item.kind === 'command' && item.text === 'PASS'));
-  assert(items.some((item) => item.kind === 'files'));
 });
 
 test('Pi official terminal tool executes only after its exact workbench approval', {timeout:45000}, async (t) => {
@@ -592,46 +531,4 @@ test('Pi official terminal tool executes only after its exact workbench approval
   assert.equal(approved, 1);
   assert.equal(calls, 2);
   assert(items.some((item) => item.title === 'powershell' && item.state === 'completed'));
-});
-
-test('DSH child events and approvals belong to the announced parent without replacing its final reply', async (t) => {
-  const app = await setup(t),
-    script = join(app.runtime, 'dsh-children.mjs');
-  await writeFile(
-    script,
-    `${fakeDshPolicyAck}import readline from 'node:readline';const send=v=>console.log(JSON.stringify(v));let session,waitId,approved=false,foreign=false;const finish=()=>{if(!waitId||!approved||!foreign)return;send({method:'subagent.finished',params:{parentSessionId:session,childSessionId:'child',status:'completed'}});send({method:'session.event',params:{sessionId:session,event:{type:'assistant/message',seq:9,data:{message:{content:[{type:'text',text:'Parent answer'}]}}}}});send({id:waitId,result:{}});waitId=undefined;};for await(const line of readline.createInterface({input:process.stdin})){const m=JSON.parse(line);if(!m.method){if(m.id===77)approved=m.result?.outcome==='allowed-once';if(m.id===88)foreign=Boolean(m.error);finish();continue;}if(m.method==='initialize')send({id:m.id,result:{serverInfo:{name:'deepseek-harness-sdk-runtime'}}});else if(m.method==='session/query'){session=m.params.sessionId;send({id:m.id,result:{kind:'prompt',messageId:'message'}});send({method:'subagent.started',params:{parentSessionId:session,childSessionId:'child'}});send({method:'session.event',params:{sessionId:'child',event:{type:'tool/call',seq:1,data:{callId:'read',toolName:'read',input:{path:'fixture'}}}}});send({id:77,method:'approval/request',params:{sessionId:'child',toolName:'read',reason:'Fixture child'}});send({id:88,method:'approval/request',params:{sessionId:'foreign',toolName:'read'}});}else if(m.method==='session/wait'){waitId=m.id;finish();}else{send({id:m.id,result:{}});if(m.method==='shutdown')process.exit(0);}}`,
-  );
-  const backend = new DshBackend(app.runtime, app.store, async () => undefined);
-  app.router.backends.set('dsh', backend);
-  const profile = profileSchema.parse({
-    id: 'dsh-child',
-    name: 'Fixture',
-    kind: 'dsh',
-    provider: 'deepseek-official',
-    command: process.execPath,
-    args: [script],
-  });
-  let approvals = 0;
-  const items: any[] = [];
-  const result = await backend.generate({
-    profile,
-    messages: [{ role: 'user', text: 'Run child' }],
-    requestId: 'dsh-child',
-    signal: AbortSignal.timeout(10000),
-    permissions: {
-      projectDirectory: '',
-      codex: { sandbox: 'read-only', approvals: 'deny' },
-      dsh: { approvals: 'ask' },
-      pi: { tools: 'read', projectWrite: false },
-    },
-    onInteraction: async () => {
-      approvals++;
-      return { decision: 'allow' };
-    },
-    onItem: (item) => items.push(item),
-  });
-  assert.equal(result.text, 'Parent answer');
-  assert.equal(approvals, 1);
-  assert(items.some((item) => item.kind === 'tool' && item.parentId === 'child-child'));
-  assert(items.some((item) => item.kind === 'subagent' && item.state === 'completed'));
 });

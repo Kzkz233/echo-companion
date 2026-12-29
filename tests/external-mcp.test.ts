@@ -15,7 +15,7 @@ import { PiBackend } from '../packages/backends/pi.ts';
 import { conversationPermissions } from '../packages/contracts/interaction.ts';
 
 const role: Caller = {
-  kind: 'mcp',
+  kind: 'agent',
   personaId: 'role',
   conversationId: 'thread',
   permissions: new Set(),
@@ -83,7 +83,7 @@ test('the DeepSeek template is inert until configured and uses the shared role t
   await registry.call('external-mcp.discover', { id: initial.id }, internal);
   assert.equal(requests.length, 0, 'discovery must not bill or validate the key');
   const caller = { ...role, permissions: new Set(granted) };
-  assert.equal(registry.list({ kind: 'mcp', permissions: new Set(['*']) }, true).length, 0);
+  assert.equal(registry.list({ kind: 'agent', permissions: new Set(['*']) }, true).length, 0);
   await assert.rejects(registry.call('web.search', { query: 'fixture' }, role), /权限/);
   const result = await registry.call('web.search', { query: 'fixture' }, caller);
   assert.match(result.content[0].text, /Excerpt/);
@@ -148,7 +148,7 @@ test('an HTTP MCP server can be discovered and used through Pi role permissions'
   assert.equal(tool.title, 'fixture-lookup');
   assert(calls === 0);
   const principal = { personaId: c.personaId, conversationId: c.id };
-  const untrusted = { kind: 'mcp' as const, ...principal, permissions: new Set([tool.permission]) };
+  const untrusted = { kind: 'agent' as const, ...principal, permissions: new Set([tool.permission]) };
   await assert.rejects(
     app.registry.call(tool.name, { id: 'alpha' }, untrusted),
     /not been granted/,
@@ -164,11 +164,11 @@ test('an HTTP MCP server can be discovered and used through Pi role permissions'
   app.store.saveConversation({...c,kind:'worker',permissions:conversationPermissions.parse({echoTools:[tool.permission]})});
   const catalog = await app.registry.call('system.bootstrap', {}, internal);
   assert.equal(
-    catalog.mcpPermissionCatalog.find((row: any) => row.permission === tool.permission)?.external
+    catalog.toolCatalog.find((row: any) => row.permission === tool.permission)?.external
       .tool,
     'fixture-lookup',
   );
-  assert(!catalog.mcpAvailablePermissions.includes(tool.permission));
+  assert(!catalog.toolPolicy.enabled.includes(tool.permission));
   assert(!JSON.stringify(catalog.externalMcpServers).includes(token));
   const pi = new PiBackend(
     app.registry,

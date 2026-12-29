@@ -4,7 +4,7 @@ import { LocalModelPool } from '../../packages/kernel/local-model-pool.ts';
 import { checkLocalCommand } from '../../packages/kernel/local-command.ts';
 import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { isAbsolute, join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import manifest from './echo-plugin.json' with { type: 'json' };
@@ -307,6 +307,15 @@ export class LocalModels {
       manifest: defineManifest(manifest),
       config: { schema: localRuntimeConfig },
       activate: (ctx) => {
+        ctx.dispose(this.resources.trackFiles('local-models.gguf',p=>[[p.model],[String(p.options.projector??'')]]));
+        ctx.dispose(this.resources.trackFiles('local-models.onnx',p=>{
+          const file=localModelOptions.parse(p.options).weightsFile;
+          if(isAbsolute(p.model))return [[join(p.model,'onnx',file)]];
+          if(!/^[\w.-]+\/[\w.-]+$/.test(p.model)||p.model.includes('..'))return [];
+          return [[join(this.root,'models',p.model,'onnx',file),
+            join(this.root,'dist/vendor/models',p.model,'onnx',file),
+            join(dirname(this.store.path),'models',p.model,'onnx',file)]];
+        }));
         ctx.capabilities.provide(
           'core.inference.check-connection@1',
           'local-models.gguf',
@@ -450,7 +459,7 @@ export class LocalModels {
         );
         ctx.registry.register({
           name: 'local-models.installChat', owner: 'local-models', description: '通过本机 Ollama 下载聊天模型',
-          permission: 'local-models.write', mcp: false, input: z.object({ confirmed: z.literal(true) }), output: z.object({ model: z.string() }),
+          permission: 'local-models.write', agentTool: false, input: z.object({ confirmed: z.literal(true) }), output: z.object({ model: z.string() }),
           run: async (_value, _caller, signal) => {
             const url = 'http://127.0.0.1:11434/api/';
             let response: Response;
@@ -470,7 +479,7 @@ export class LocalModels {
           owner: 'local-models',
           description: '读取已加载的本地模型状态',
           permission: 'local-models.read',
-          mcp: false,
+          agentTool: false,
           input: z.object({}),
           output: z.object({
             loaded: z.number(),
@@ -485,7 +494,7 @@ export class LocalModels {
           owner: 'local-models',
           description: '释放空闲的本地模型',
           permission: 'local-models.write',
-          mcp: false,
+          agentTool: false,
           input: z.object({}),
           output: z.object({ released: z.number() }),
           run: async () => {

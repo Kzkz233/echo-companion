@@ -2,57 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { internal } from '../packages/kernel/registry.ts';
 import { conversation, FakeBackend, setup, until } from './helpers.ts';
-import { answerCodex } from '../packages/backends/codex-interactions.ts';
-import { conversationPermissions } from '../packages/contracts/interaction.ts';
-import { profileSchema } from '../packages/contracts/index.ts';
 import { projectTools } from '../packages/backends/project-tools.ts';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-
-test('Codex maps decisions to native single-use grants and preserves question IDs', async () => {
-  const signal = new AbortController().signal;
-  const permissions = conversationPermissions.parse({ codex: { approvals: 'ask' } });
-  const request = {
-    profile: profileSchema.parse({ id: 'fixture', name: 'Fixture', kind: 'codex' }),
-    messages: [],
-    requestId: 'host',
-    signal,
-    permissions,
-  };
-  const command = 'item/commandExecution/requestApproval';
-  assert.deepEqual(
-    await answerCodex(request, command, { command: 'test fixture' }, undefined, signal),
-    { decision: 'decline' },
-  );
-  const accepted = await answerCodex(
-    {
-      ...request,
-      onInteraction: async (value) => {
-        assert.equal(value.kind, 'approval');
-        return { decision: 'allow' };
-      },
-    },
-    command,
-    { command: 'test fixture', availableDecisions: ['accept', 'acceptForSession', 'decline'] },
-    undefined,
-    signal,
-  );
-  assert.deepEqual(accepted, { decision: 'accept' });
-  const result = await answerCodex(
-    {
-      ...request,
-      onInteraction: async () => ({
-        decision: 'answer',
-        answers: [{ id: 'scope', selected: ['Fixture'] }],
-      }),
-    },
-    'item/tool/requestUserInput',
-    { questions: [{ id: 'scope', question: 'Choose', options: [{ label: 'Fixture' }] }] },
-    undefined,
-    signal,
-  );
-  assert.deepEqual(result, { answers: { scope: { answers: ['Fixture'] } } });
-});
 
 test('Pi project operations enforce relative paths, exact revisions and explicit write capability', async (t) => {
   const app = await setup(t);

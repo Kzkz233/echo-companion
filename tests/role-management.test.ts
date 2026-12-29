@@ -39,7 +39,7 @@ test('text-only starter preserves disabled plugins and application tool grants',
 });
 
 test('role tools retain task fields, narrow grants, and freeze long-term identity proposals',async t=>{
-  const app=await setup(t,['persona','delegation','memory','approvals','observation','browser-use']);
+  const app=await setup(t,['persona','delegation','memory','approvals','observation','zotero']);
   app.router.backends.set('api',new FakeBackend());
   const personaId='reader',conversationId='main-reader',grants=['persona.read','persona.expression.write','persona.identity.propose','delegation.write','observation.task-edit'];
   await app.registry.call('persona.character.commit',{requestId:'reader-setup',draft:characterDraft.parse({
@@ -47,7 +47,7 @@ test('role tools retain task fields, narrow grants, and freeze long-term identit
     features:['delegation','observation'],toolPermissions:grants,independentToolGrants:true,
     configurations:{delegation:{autonomous:true}}
   })},internal);
-  const caller=():Caller=>({kind:'mcp',personaId,conversationId,permissions:echoToolPermissions(app.store,false,{personaId,conversationId},app.plugins.characterPermissions())});
+  const caller=():Caller=>({kind:'agent',personaId,conversationId,permissions:echoToolPermissions(app.store,false,{personaId,conversationId},app.plugins.characterPermissions())});
   const call=(name:string,value:unknown)=>app.registry.call(name,value,caller());
   const manage=(settings:Record<string,unknown>,extra={})=>call('automation.manage',{
     action:'save',type:'delegation.automations',id:'reading',settings,...extra});
@@ -61,7 +61,7 @@ test('role tools retain task fields, narrow grants, and freeze long-term identit
   await assert.rejects(manage({hour:19},{expected:{hour:20}}),/字段已变化/);
   const row=app.store.document<any>('agent-automations','reading');
   assert.equal(row.hour,21);assert.equal(row.name,'Reading now');
-  const capability=await call('role.capabilities',{search:'browser-use'});
+  const capability=await call('role.capabilities',{search:'zotero'});
   assert.equal(capability.plugins.length,1);
   assert(capability.plugins[0].missing.length);assert(capability.plugins[0].tools.every((x:any)=>!x.granted));
   await app.automation.mutate('observation.tasks',{action:'save',id:'screen',settings:{personaId,conversationId,

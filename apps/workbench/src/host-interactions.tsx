@@ -161,11 +161,7 @@ export function PermissionSettings({
       )}
       {kind === 'dsh' && (
         <small>
-          {backend?.dshSdkMode === 'minimal'
-            ? t(
-                '当前使用 sdk-minimal，其原生终端没有文件沙箱。项目会话可在接入设置中选择完整 SDK。',
-              )
-            : t('文件与终端权限由 DSH SDK 的运行配置约束。')}
+          {t('工作端自行管理工具和本机权限。')}
         </small>
       )}
     </fieldset>
@@ -193,7 +189,7 @@ export function EchoToolSettings({ permissions, onSave }: {
         <option value="ask">{t('变更前确认')}</option>
         <option value="granted">{t('直接调用')}</option>
       </select>
-      <small>{t('仅影响已授权的任务安排、查询和偏好管理。子任务的目录、终端及工具权限单独设置。')}</small>
+      <small>{t('仅影响主会话的任务安排、查询和偏好管理。应用工具在高级设置中统一管理。')}</small>
     </label>
   );
 }
@@ -234,7 +230,7 @@ export function SubtaskApprovalSettings({ policy, onChange }: {
           <option key={key} value={key}>{t(label)}</option>
         ))}
       </select>
-      {mode === 'main' && <small>{t('主会话只代审授权目录内的文件修改。终端命令仍由你审批。')}</small>}
+      {mode === 'main' && <small>{t('仅代审内置工作端可核实的目录内文件修改。外部工作端启动和终端操作单独处理。')}</small>}
     </label>
   );
 }
@@ -259,9 +255,9 @@ function InteractionCard({
   };
   if (item.kind === 'approval')
     return (
-      <section className="host-interaction" aria-label={t('宿主审批')}>
+      <section className="host-interaction" aria-label={t('操作审批')}>
         <strong>{t(item.title)}</strong>
-        {item.detail && <pre>{item.detail}</pre>}
+        {item.detail&&<pre>{item.detail}</pre>}
         <div className="row wrap">
           {item.canAllow && (
             <Button disabled={sending} onClick={() => void send({ decision: 'allow' })}>
@@ -274,12 +270,23 @@ function InteractionCard({
         </div>
       </section>
     );
+  const one=item.questions[0];
+  if(item.questions.length===1&&!one.custom&&!one.multiple&&!one.secret&&!one.detail&&
+    one.options.length>0&&one.options.length<=4&&one.options.every(o=>!o.description&&o.label.length<=36))
+    return <section className="host-interaction quick-choice" aria-label={t('回答问题')}>
+      <strong>{one.text}</strong>
+      <div className="row wrap">
+        {one.options.map((option,i)=><Button key={i} secondary disabled={sending}
+          onClick={()=>void send({decision:'answer',answers:[{id:one.id,selected:[option.label]}]})}>{option.label}</Button>)}
+        <button type="button" className="text-button" disabled={sending} onClick={()=>void send({decision:'cancel'})}>{t('取消')}</button>
+      </div>
+    </section>;
   const complete = item.questions.every(
     (q) => answers[q.id]?.selected.length || answers[q.id]?.custom?.trim(),
   );
   return (
-    <section className="host-interaction" aria-label={t('宿主需要确认')}>
-      <strong>{t('宿主需要确认')}</strong>
+    <section className="host-interaction" aria-label={t('回答问题')}>
+      <strong>{t('回答问题')}</strong>
       {item.questions.map((q) => {
         const answer = answers[q.id] ?? { selected: [] };
         const change = (v: Response) => setAnswers((old) => ({ ...old, [q.id]: v }));
@@ -359,9 +366,13 @@ export function ConversationInteractions({
   id,
   act,
   openSession,
+  focusId,
+  single=false,
 }: {
+  single?:boolean;
+  focusId?: string;
   id: string;
-  act: (run: () => Promise<unknown>) => Promise<unknown>;
+  act: (run: () => Promise<unknown>,message?:string) => Promise<unknown>;
   openSession?: () => void;
 }) {
   const [items, setItems] = useState<PendingInteraction[]>([]);
@@ -392,56 +403,15 @@ export function ConversationInteractions({
     return <Button secondary onClick={openSession}>{t('有操作待确认')}</Button>;
   return items.length ? (
     <div className="host-interactions" aria-live="polite">
-      {items.map((item) => (
+      {items.filter(item=>!single||item.id===focusId).sort((a,b)=>Number(b.id===focusId)-Number(a.id===focusId)).map((item) => (
         <InteractionCard
           key={item.id}
           item={item}
           onAnswer={async (answer) => {
-            await act(() => rpc('conversations.answer', { id, interactionId: item.id, answer }));
+            await act(() => rpc('conversations.answer', { id, interactionId: item.id, answer }), '');
           }}
         />
       ))}
     </div>
   ) : null;
-}
-
-export function CodexToolCatalog({
-  id,
-  act,
-}: {
-  id: string;
-  act: (run: () => Promise<unknown>) => Promise<unknown>;
-}) {
-  const [tools, setTools] = useState<string[]>();
-  const [loading, setLoading] = useState(false);
-  return (
-    <div className="conversation-tool-catalog">
-      <Button
-        secondary
-        disabled={loading}
-        onClick={async () => {
-          setLoading(true);
-          try {
-            await act(async () => setTools(await rpc<string[]>('conversations.tools', { id })));
-          } finally {
-            setLoading(false);
-          }
-        }}
-      >
-        {t(loading ? '读取工具中' : '检查 Echo 工具')}
-      </Button>
-      {tools &&
-        (tools.length ? (
-          <ul>
-            {tools.map((name) => (
-              <li key={name}>
-                <code>{name}</code>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>{t('Codex 尚未发现 Echo 工具。')}</p>
-        ))}
-    </div>
-  );
 }

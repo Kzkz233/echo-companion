@@ -1,10 +1,23 @@
-import { QuickModel } from './quick-model.tsx';
-import { Button } from './ui.tsx';
-import { modelDisplayName } from '../../../packages/contracts/model-services.ts';
-import { useEffect, useState } from 'react';
-import { rpc } from './client.ts';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { modelDisplayName, type ModelPurpose } from '../../../packages/contracts/model-services.ts';
 import { t } from './i18n.ts';
+import { useApp } from './workbench-context.ts';
+import { rpc } from './client.ts';
+import { Button, Icon } from './ui.tsx';
 import { modelEligible } from './model-eligibility.ts';
+import { QuickModel } from './quick-model.tsx';
+import { KeyEditor } from './model-key.tsx';
+import { ModelDialog } from './model-dialog.tsx';
+
+const AdvancedEditor = lazy(() => import('./backends-view.tsx'));
+const purposes: Record<string, ModelPurpose> = {
+  generate: 'generation',
+  embed: 'embedding',
+  transcribe: 'transcription',
+  rerank: 'reranking',
+};
+const display = (p: any) =>
+  [...new Set([modelDisplayName(p), p.connectionName].filter(Boolean))].join(' · ');
 
 export function ModelChoice({
   value = '',
@@ -21,6 +34,7 @@ export function ModelChoice({
   personaId,
   backendKinds,
   disabled = false,
+  restrictSetup = false,
 }: {
   value?: string;
   onChange: (value: string) => void;
@@ -36,177 +50,289 @@ export function ModelChoice({
   personaId?: string;
   backendKinds?: string[];
   disabled?: boolean;
+  restrictSetup?: boolean;
 }) {
-  const [adding, setAdding] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [test, setTest] = useState<{id:string; message:string}>();
-  const [catalog, setCatalog] = useState<any>();
-  const [issue, setIssue] = useState('');
-  const [pendingExecutor, selectExecutor] = useState<string>();
-  useEffect(() => {
-    if (data) return;
-    let active = true,
-      revision = 0;
-    const load = () => {
-      const current = ++revision;
-      void rpc('inference.options')
-        .then((result) => {
-          if (active && current === revision) {
-            setCatalog(result);
-            setIssue('');
-          }
-        })
-        .catch((error) => {
-          if (active && current === revision) {
-            setCatalog(undefined);
-            setIssue(error.message);
-          }
-        });
-    };
-    const changed = (event: Event) => {
-      if (
-        /^(models|connections|plugins|inference|characters|binding)\./.test(
-          (event as CustomEvent).detail.type,
-        )
-      )
-        load();
-    };
-    load();
-    window.addEventListener('echo-event', changed);
-    return () => {
-      active = false;
-      window.removeEventListener('echo-event', changed);
-    };
-  }, [data]);
-  useEffect(() => selectExecutor(undefined), [value, taskId, personaId]);
-  const profiles = data?.profiles ?? catalog?.profiles ?? [];
-  const adapters = data?.inference?.adapters ?? catalog?.adapters ?? [];
-  const defaults = data?.inference?.defaults ?? catalog?.defaults ?? {};
-  const role = personaId ? defaults[personaId] : undefined;
+  const app = useApp();
+  const host = app?.data ?? data;
+  const catalog = data?.inference ?? host?.inference;
+  const profiles: any[] = data?.profiles ?? host?.profiles ?? [];
+  const tasks = catalog?.tasks ?? [];
+  const task = tasks.find((row: any) => row.id === taskId);
+  const role = personaId ? catalog?.defaults?.[personaId] : undefined;
   const inherited =
-    inheritValue ?? (role ? (!mainOnly && taskId ? role.routes?.[taskId] : undefined) || role.main : undefined);
+    inheritValue ??
+    (role ? (!mainOnly && taskId ? role.routes?.[taskId] : undefined) || role.main : undefined);
   const hasInheritance = inheritValue !== undefined || Boolean(personaId);
-  const eligible = profiles.filter((profile: any) =>
-    modelEligible(profile, { taskId, executor, backendKinds }),
-  );
-  const canInherit =
-    inherit && (!hasInheritance || eligible.some((profile: any) => profile.id === inherited));
-  const inheritedProfile = showInheritedModel ? profiles.find((profile: any) => profile.id === inherited) : undefined;
-  const selected = profiles.find((profile: any) => profile.id === value);
-  const task = (data?.inference?.tasks ?? catalog?.tasks)?.find((row:any) => row.id === taskId);
-  const effective = value ? selected : inheritedProfile;
-  const service = catalog?.services?.find((row:any)=>row.id===effective?.connectionId);
-  const selectedExecutor =
-    pendingExecutor ??
-    (selected && !selected.available
-      ? 'unavailable'
-      : selected?.workerOnly
-        ? selected.adapterId
-        : 'builtin');
-  const forExecutor = (id: string) =>
-    eligible.filter((profile: any) =>
-      id === 'builtin' ? !profile.workerOnly : profile.adapterId === id,
-    );
-  const candidates = executor ? forExecutor(selectedExecutor) : eligible;
-  const workerAdapters = adapters.filter((adapter: any) => adapter.workerOnly);
+  const eligible = profiles.filter((p) => modelEligible(p, { taskId, executor, backendKinds }));
+  const canInherit = inherit && (!hasInheritance || eligible.some((p) => p.id === inherited));
+  const selected =
+    profiles.find((p) => p.id === value) ?? host?.profiles?.find((p: any) => p.id === value);
+  const inheritedProfile = showInheritedModel
+    ? profiles.find((p) => p.id === inherited)
+    : undefined;
+  const effective = value ? selected : inherit ? inheritedProfile : undefined;
+  const purpose = purposes[task?.operation] ?? 'generation';
+  const vision = task?.inputs?.includes('image') ?? false;
+  const mode = vision
+    ? 'image'
+    : task && task.execution !== 'session' && !executor
+      ? 'text'
+      : 'chat';
+  const compatible = effective && eligible.some((p) => p.id === effective.id);
+  const connection = host?.connections?.find((row: any) => row.id === effective?.connectionId);
+  const adapter = host?.inference?.adapters.find((row: any) => row.id === connection?.adapterId);
+  const setup =
+    !disabled &&
+    !restrictSetup &&
+    task?.inlineSetup !== false &&
+    (!taskId || !!task) &&
+    (!executor || !!task);
+  const [dialog, open] = useState<'new' | 'info' | 'advanced' | 'key'>();
+  const [busy, working] = useState(false),
+    [dirty, mark] = useState(false);
+  const [issue, warn] = useState(''),
+    [status, result] = useState('');
+  const close = () => {
+    open(undefined);
+    mark(false);
+    warn('');
+    result('');
+  };
+  useEffect(() => {
+    result('');
+    warn('');
+  }, [effective?.id]);
+  const probe = async () => {
+    working(true);
+    warn('');
+    result('');
+    try {
+      const r = await rpc(mode === 'chat' ? 'profiles.testGeneration' : 'profiles.probe', {
+        id: effective.id,
+        mode,
+      });
+      if (!r.ok || (mode === 'chat' && !r.continued))
+        throw Error(r.image?.error || r.error || t('未通过伙伴工具调用测试。'));
+      result(t(vision ? '测试图识别正确' : '测试通过'));
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      working(false);
+    }
+  };
   const emptyLabel = hasInheritance
     ? inheritLabel
     : inheritLabel === '跟随伙伴默认'
       ? '未选择'
       : inheritLabel;
+  const groups = new Map<string, any[]>();
+  for (const profile of eligible) {
+    const group = profile.workerOnly
+      ? profile.connectionName || profile.executor?.label || profile.kind
+      : '';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(profile);
+  }
+  const options = (rows: any[], worker = false) =>
+    rows.map((p) => (
+      <option key={p.id} value={p.id}>
+        {worker ? modelDisplayName(p) : display(p)}
+      </option>
+    ));
+  const caption = t(label);
+  const canEdit = setup && !!adapter && !effective?.workerOnly && !!effective;
+  const canTest = compatible && adapter?.family === 'api' && purpose === 'generation';
+  let destination = '';
+  try {
+    destination = new URL(connection.config.endpoint).origin;
+  } catch {}
   return (
     <div className="model-choice">
-      {executor && (
+      <div className="model-choice-row">
         <label className="field">
-          <span>{t(label)}</span>
+          <span>{caption}</span>
           <select
-            aria-label={t(label)}
-            value={selectedExecutor}
+            aria-label={caption}
+            value={value}
             disabled={disabled}
             onChange={(event) => {
-              const next = event.target.value;
-              selectExecutor(next);
-              onChange(next === 'builtin' && canInherit ? '' : (forExecutor(next)[0]?.id ?? ''));
+              const next = event.currentTarget.value;
+              if (next === ':connect') open('new');
+              else onChange(next);
             }}
           >
-            <option value="builtin" disabled={!canInherit && !forExecutor('builtin').length}>
-              {t('内置执行器')}
+            <option value="" disabled={!canInherit}>
+              {t(inherit ? emptyLabel : '选择模型')}
+              {inherit && inheritedProfile ? ' · ' + display(inheritedProfile) : ''}
+              {inherit && hasInheritance && !canInherit ? ' · ' + t('当前不可用') : ''}
             </option>
-            {workerAdapters.map((adapter: any) => (
-              <option
-                key={adapter.id}
-                value={adapter.id}
-                disabled={!forExecutor(adapter.id).length}
-              >
-                {t(adapter.label)}{adapter.engine==='acp' && forExecutor(adapter.id).length?' · '+[...new Set(forExecutor(adapter.id).map((p:any)=>p.connectionName))].join(' / '):''}
+            {groups.size === 1 && groups.has('')
+              ? options(eligible)
+              : [...groups].map(([group, rows]) => (
+                  <optgroup key={group || ':embedded'} label={group || t('内置执行器')}>
+                    {options(rows, !!group)}
+                  </optgroup>
+                ))}
+            {value && !eligible.some((p) => p.id === value) && (
+              <option value={value} disabled>
+                {selected ? modelDisplayName(selected) : value} · {t('当前不可用')}
               </option>
-            ))}
-            {selectedExecutor !== 'builtin' &&
-              !workerAdapters.some((adapter: any) => adapter.id === selectedExecutor) && (
-                <option value={selectedExecutor} disabled>
-                  {t('执行器不可用')}
-                </option>
-              )}
+            )}
+            {setup && <option value=":connect">＋ {t('连接其他模型')}</option>}
           </select>
         </label>
-      )}
-      <label className="field">
-        <span>{t(executor ? '执行模型' : label)}</span>
-        <select
-          aria-label={t(executor ? '执行模型' : label)}
-          value={value}
-          disabled={disabled}
-          onChange={(event) => {
-            selectExecutor(undefined);
-            onChange(event.target.value);
-          }}
-        >
-          <option value="" disabled={!canInherit || (executor && selectedExecutor !== 'builtin')}>
-            {t(inherit ? emptyLabel : '选择模型')}
-            {inherit && inheritedProfile ? ' · ' + [modelDisplayName(inheritedProfile), inheritedProfile.connectionName].filter(Boolean).join(' · ') : ''}
-            {inherit && hasInheritance && !canInherit ? ' · ' + t('当前不可用') : ''}
-          </option>
-          {candidates.map((profile: any) => (
-            <option key={profile.id} value={profile.id}>
-              {modelDisplayName(profile)}
-              {profile.connectionName ? ' · ' + profile.connectionName : ''}
-            </option>
-          ))}
-          {value && !candidates.some((profile: any) => profile.id === value) && (
-            <option value={value} disabled>
-              {selected ? modelDisplayName(selected) : value} · {t('当前不可用')}
-            </option>
+        {canEdit && (
+          <button
+            type="button"
+            className="icon-button model-options"
+            title={t('模型详情')}
+            aria-label={caption + ' · ' + t('模型详情')}
+            onClick={() => open('info')}
+          >
+            <Icon name="settings" size={18} />
+          </button>
+        )}
+      </div>
+      {vision && compatible && (
+        <small className="muted">
+          {t('截图接收方')} · {destination || connection?.name}
+          {canTest && !disabled && (
+            <button type="button" className="text-button" onClick={() => open('info')}>
+              {t('用示例图测试')}
+            </button>
           )}
-        </select>
-      </label>
-      {task?.inlineSetup && !disabled && <div className="stack">
-        {service?.destination && <code>{service.destination}</code>}
-        {task.inputs.includes('image') && <small>{t('截图仅发送到此处选定的服务。更换服务后需重新确认。')}</small>}
-        <div className="row wrap">
-          <Button secondary onClick={() => setAdding(!adding)}>{t(adding ? '取消添加' : '添加模型连接')}</Button>
-          {effective?.available && task.inputs.includes('image') && <Button secondary disabled={testing || !eligible.includes(effective)}
-            onClick={async () => {
-              const id = effective.id;
-              setTesting(true); setTest(undefined);
-              try {
-                const result = await rpc('profiles.testGeneration', {id});
-                setTest({id, message: result.image?.ok ? t('测试图识别正确') : result.image?.error || result.error || t('图像测试失败')});
-              } catch (error) { setTest({id, message: (error as Error).message}); }
-              finally { setTesting(false); }
-            }}>{t(testing ? '正在处理…' : '用示例图测试')}</Button>}
-        </div>
-        {test && test.id === effective?.id && <small role="status">{test.message}</small>}
-        {adding && <QuickModel services={catalog?.services?.filter((row:any)=>row.adapterId==='core.api')} vision={task.inputs.includes('image')} localRuntime={false} onReady={async id=>{
-          setCatalog(await rpc('inference.options')); onChange(id); setAdding(false);
-        }}/>}
-      </div>}
-      {selected?.model && selected.name !== selected.model && <small>{t('模型 ID')} · {selected.model}</small>}
-      {inherit && showInheritedModel && (data || catalog) && !value && !canInherit && !issue && (
-        <small className="warning">{t('默认模型不可用于此任务，请指定兼容的模型。')}</small>
+        </small>
       )}
-      {issue && <p className="warning">{issue}</p>}
-      {executor && selectedExecutor !== 'builtin' && !candidates.length && (
-        <p className="muted">{t('请在执行器插件中添加可用的执行配置。')}</p>
+
+      {!compatible && (value || hasInheritance) && (
+        <small className="warning">
+          {t(
+            value
+              ? '所选模型当前不可用，请重新选择。'
+              : '默认模型不可用于此任务，请指定兼容的模型。',
+          )}
+        </small>
+      )}
+      {setup && !compatible && (
+        <button type="button" className="text-button" onClick={() => open('new')}>
+          ＋ {t('连接其他模型')}
+        </button>
+      )}
+      {dialog === 'key' && connection && (
+        <KeyEditor connection={connection} cancel={() => open('info')} done={close} />
+      )}
+      {dialog && dialog !== 'key' && (
+        <ModelDialog
+          title={dialog === 'new' ? t(vision ? '连接视觉模型' : '连接其他模型') : caption}
+          dirty={dirty}
+          busy={busy}
+          onClose={close}
+        >
+          {dialog === 'new' ? (
+            <QuickModel
+              catalogOwner={mode==='chat'?'core':task?.settingsOwner??task?.owner}
+              preferredConnection={effective?.connectionId}
+              purpose={purpose}
+              mode={mode}
+              inputs={task?.inputs}
+              backendKinds={backendKinds}
+              localRuntime={host.plugins?.some((p: any) => p.id === 'local-models' && p.enabled)}
+              onDirty={mark}
+              onBusy={working}
+              onReady={async (id) => {
+                await app.refresh();
+                onChange(id);
+                close();
+              }}
+            />
+          ) : dialog === 'advanced' ? (
+            <Suspense fallback={<p>{t('正在处理…')}</p>}>
+              <AdvancedEditor
+                key={effective.id}
+                data={host}
+                embedded
+                focused
+                purpose={purpose}
+                initialModelId={effective.id}
+                initialConnectionId={connection.id}
+                onDirty={mark}
+                onSaved={close}
+                act={async (fn: () => Promise<any>) => {
+                  working(true);
+                  warn('');
+                  try {
+                    await fn();
+                    await app.refresh();
+                  } catch (e) {
+                    warn((e as Error).message);
+                  } finally {
+                    working(false);
+                  }
+                }}
+              />
+            </Suspense>
+          ) : (
+            <div className="model-info">
+              <strong>{display(effective)}</strong>
+              {effective.name !== effective.model && (
+                <small>
+                  {t('模型 ID')} · {effective.model}
+                </small>
+              )}
+              {destination && <code>{destination}</code>}
+              {vision && <p>{t('截图仅发送到此处选定的服务。更换服务后需重新确认。')}</p>}
+              {canTest && (
+                <>
+                  <p className="muted">
+                    {t(
+                      vision
+                        ? '测试只发送示例图，不采集屏幕，可能产生费用。'
+                        : '测试使用示例内容，可能产生模型费用。',
+                    )}
+                  </p>
+                  <Button disabled={busy} onClick={probe}>
+                    {t(vision ? '用示例图测试' : mode === 'chat' ? '测试伙伴对话' : '测试模型')}
+                  </Button>
+                </>
+              )}
+              <div className="row wrap">
+                <Button
+                  secondary
+                  disabled={busy}
+                  onClick={() => {
+                    warn('');
+                    result('');
+                    open('new');
+                  }}
+                >
+                  {t('连接其他模型')}
+                </Button>
+                {adapter?.family === 'api' && (
+                  <Button secondary disabled={busy} onClick={() => open('key')}>
+                    {t('更新密钥')}
+                  </Button>
+                )}
+                <Button
+                  secondary
+                  disabled={busy}
+                  onClick={() => {
+                    warn('');
+                    result('');
+                    open('advanced');
+                  }}
+                >
+                  {t('高级设置')}
+                </Button>
+              </div>
+            </div>
+          )}
+          {status && <p role="status">{status}</p>}
+          {issue && (
+            <p role="alert" className="warning">
+              {issue}
+            </p>
+          )}
+        </ModelDialog>
       )}
     </div>
   );

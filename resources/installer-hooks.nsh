@@ -14,12 +14,12 @@
     Push $0
     Push $1
     Push $2
-    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Echo Agent"
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Echo Companion"
     StrCpy $1 '"$INSTDIR\echo-desktop.exe" --login-startup --data-dir '
     StrLen $2 $1
     StrCpy $0 $0 $2
     ${If} $0 == $1
-      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Echo Agent"
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Echo Companion"
     ${EndIf}
     Pop $2
     Pop $1

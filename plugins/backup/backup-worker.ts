@@ -1,3 +1,6 @@
+import { ZipWriter } from '../../packages/kernel/zip-writer.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { snapshotDatabase } from '../../packages/kernel/storage.ts';
 import { workerData, parentPort } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,7 +13,33 @@ import { createHash } from 'node:crypto';
 import { packageFiles, packageTables, type PackageLocation } from './extension-archive.ts';
 import { collectAssets } from './portable-assets.ts';
 async function run() {
-  const { database, destination } = workerData;
+  if (!workerData.packed) return snapshotAt(workerData.destination);
+  const dir = await mkdtemp(join(tmpdir(), 'echo-backup-'));
+  try {
+    const result = await snapshotAt(dir);
+    const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+    await mkdir(workerData.destination, { recursive: false });
+    const zip = await ZipWriter.create(join(workerData.destination, 'data.zip'));
+    try {
+      for (const item of manifest.files) {
+        item.offset = await zip.add(item.path, createReadStream(join(dir, item.path)));
+      }
+      await zip.add('manifest.json', Buffer.from(JSON.stringify(manifest)));
+      await zip.finish();
+    } finally {
+      await zip.close();
+    }
+    manifest.packed = 'zip64';
+    await writeFile(join(workerData.destination, 'manifest.json'), JSON.stringify(manifest), {
+      flag: 'wx',
+    });
+    return { ...result, directory: workerData.destination };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+async function snapshotAt(destination: string) {
+  const { database } = workerData;
   await mkdir(destination, { recursive: true });
   await snapshotDatabase(database, join(destination, 'echo.sqlite'));
   const snapshot = new DatabaseSync(join(destination, 'echo.sqlite'), { readOnly: true });

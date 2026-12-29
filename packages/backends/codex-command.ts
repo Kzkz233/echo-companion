@@ -14,7 +14,7 @@ const executable = async (path: string) => {
     return false;
   }
 };
-async function installedStoreRoots(env: NodeJS.ProcessEnv) {
+export async function installedStoreRoots(env: NodeJS.ProcessEnv) {
   if (!env.SystemRoot) return [];
   try {
     const result = await execute(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 import { Icon } from './ui.tsx';
@@ -28,6 +28,7 @@ export function ReasoningSelect({
   compact = false,
   support: supplied,
   capabilitiesOnly = false,
+  manualWorker = false,
   style,
   reasoningLevels,
 }: {
@@ -44,6 +45,7 @@ export function ReasoningSelect({
   personaId?: string;
   support?: ReasoningSupport;
   capabilitiesOnly?: boolean;
+  manualWorker?: boolean;
   style?: string;
   reasoningLevels?: ReasoningSupport['levels'];
 }) {
@@ -56,12 +58,15 @@ export function ReasoningSelect({
     cached?: boolean;
   }>();
   const [revision, refresh] = useState(0);
+  const consumed = useRef(0);
   const key = JSON.stringify([profileId, connectionId, model, taskId, personaId, style, reasoningLevels]);
   const current = result?.key === key ? result : undefined;
   const loading = !supplied && !!(profileId || (connectionId && model) || taskId) && current?.revision !== revision;
   const support = supplied ?? current?.support;
   useEffect(() => {
     let active = true;
+    const explicit = consumed.current !== revision;
+    consumed.current = revision;
     if (supplied || !(profileId || (connectionId && model) || taskId)) return;
     void rpc<{ reasoning: ReasoningSupport | null; status?: string; issue?: string; cached?: boolean }>(
       'profiles.reasoning',
@@ -73,7 +78,7 @@ export function ReasoningSelect({
         personaId,
         style,
         reasoningLevels,
-        refresh: revision > 0,
+        refresh: explicit,
       },
     )
       .then((data) => {
@@ -157,7 +162,7 @@ export function ReasoningSelect({
       ) : (
         select
       )}
-      {!support && current && !capabilitiesOnly && (
+      {!support && current && !capabilitiesOnly && !manualWorker && (
         <small className="muted">{t('未声明思考能力；可在模型的生成参数中选择兼容格式并声明支持级别。')}</small>
       )}
       {support ? (
@@ -175,7 +180,7 @@ export function ReasoningSelect({
           )}
         </small>
       ) : (
-        current && (
+        current && (!manualWorker || current.issue || revision > 0) && (
           <small className={current.issue ? 'warning' : 'muted'}>
             {t(
               current.status === 'not-listed'
@@ -199,7 +204,7 @@ export function ReasoningSelect({
           disabled={disabled || loading}
           onClick={() => refresh((n) => n + 1)}
         >
-          {t(loading ? '正在读取思考支持项…' : '刷新思考支持项')}
+          {t(loading ? '正在读取思考支持项…' : manualWorker ? '读取此模型的思考档位' : '刷新思考支持项')}
         </button>
       )}
     </label>

@@ -1,3 +1,7 @@
+import {useApp} from './workbench-context.ts';
+import {liveDecision, type DecisionQueue} from './decision-queue.ts';
+import {ConversationInteractions} from './host-interactions.tsx';
+import {AppTime} from './message-time.tsx';
 import { clockValue, dailyTimeCodec, followAppTimezone } from '../../../packages/contracts/daily-time.ts';
 import { TaskField } from './automation-view.tsx';
 import { CredentialInput } from './credential-input.tsx';
@@ -14,8 +18,9 @@ const titles: Record<string, string> = {
   mail: '邮箱工作台',
   scheduler: '任务调度',
   backup: '备份与恢复',
-  notifications: '通知中心',
-  approvals: '操作审批',
+  notifications: '通知',
+  approvals: '待处理',
+  'approval-history':'处理记录',
   channels: '会话通道',
   'channel-connections': '消息渠道连接',
 };
@@ -36,15 +41,34 @@ function Input({ label, value, onChange, type = 'text', path = false, directory 
 export function FeaturePage(props: any) {
   return props.page === 'mail' ? <MailView {...props} /> : <UtilityPage {...props} />;
 }
-function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: any) {
+function UtilityPage({ page, data, act, personaId, setPage, focusDecision, embedded = false }: any) {
   const confirmAction = useConfirm();
-  const [rows, setRows] = useState<any>([]),
+  const isHistory=page==='approval-history', decisions=page==='approvals'||isHistory;
+  const inbox=decisions||page==='notifications';
+  const [offset,move]=useState(0);
+  const queue: DecisionQueue = useApp().decisions;
+  const conversations = page === 'approvals' ? data.conversations.filter((c:any) =>
+    queue.requests.some(row => 'conversationId' in row.target && row.target.conversationId === c.id)) : [];
+  const canDecide=data.plugins.some((p:any)=>p.id==='approvals'&&p.enabled);
+  const [loadedRows, setRows] = useState<any>([]),
     [form, setForm] = useState<any>(page === 'channel-connections' ? { qqAppId: data.pluginSettings.qq?.appId ?? '' } : {}),
     [selected, setSelected] = useState<any>(),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
     [loaded, setLoaded] = useState(false);
+  const rows = page === 'approvals'
+    ? { items: queue.approvals.slice(offset,offset+25), total: queue.approvals.length } : loadedRows;
+  useEffect(() => {
+    if(page==='approvals' && offset>0 && offset>=queue.approvals.length) move(0);
+  }, [page, offset, queue.approvals.length]);
   useEffect(() => { if (page === 'channels') { setForm({}); setSelected(undefined); } }, [page, personaId]);
+  useEffect(()=>{
+    const id=focusDecision?.approvalId;
+    if(!id||page!=='approvals')return;
+    let alive=true;
+    void rpc('approvals.get',{id}).then(result=>{if(alive)setSelected(result)}).catch(e=>{if(alive)setMessage(e.message)});
+    return ()=>{alive=false};
+  },[focusDecision?.approvalId,page]);
   const set = (key: string, value: any) => setForm((f: any) => ({ ...f, [key]: value }));
   const roleConversations = personaId
     ? data.conversations.filter((c: any) => c.personaId === personaId && c.kind === 'main')
@@ -58,7 +82,10 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
         : page === 'channel-connections'
           ? 'channels.list'
           : page + '.list';
-    const result = await rpc(method, {});
+    const result = decisions
+      ? isHistory && canDecide ? await rpc('approvals.list',{bucket:'history',offset,limit:25}):{items:[],total:0}
+      : await rpc(method, {});
+    if(page==='notifications')result.items?.sort((a:any,b:any)=>b.createdAt.localeCompare(a.createdAt));
     if (page === 'channels' && personaId) {
       result.bindings = result.bindings.filter((b: any) => roleConversations.some((c: any) => c.id === b.conversationId));
       result.deliveries = result.deliveries.filter((delivery: any) => roleConversations.some((c: any) => c.id === delivery.conversationId));
@@ -72,15 +99,20 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
       if (
         e.detail.type === 'connection.ready' ||
         e.detail.type === page + '.updated' ||
+        (decisions && e.detail.type==='approvals.updated') ||
         e.detail.type === 'notification.created' ||
         (['channels', 'channel-connections'].includes(page) &&
           ['qq.updated', 'channels.updated'].includes(e.detail.type))
       )
         void load().catch(() => {});
+      if(decisions&&e.detail.type==='approvals.updated'){
+        const id=e.detail.data?.id;
+        if(id)void rpc('approvals.get',{id}).then(row=>setSelected((prev:any)=>prev?.id===id?row:prev)).catch(()=>{});
+      }
     };
     window.addEventListener('echo-event', cb);
     return () => window.removeEventListener('echo-event', cb);
-  }, [page, personaId]);
+  }, [page, personaId,offset,canDecide]);
   const run = async (fn: () => Promise<any>) => {
     setBusy(true);
     try {
@@ -108,14 +140,18 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
     <div className={'feature-page feature-' + page}>
       {!embedded && <div className="page-title"><h1>{t(titles[page])}</h1></div>}
       <div className="row toolbar">
-        <Button secondary disabled={busy} onClick={() => run(load)}>
+        {!embedded && <Button secondary disabled={busy} onClick={() => run(load)}>
           <Icon name="review" size={15} />
           {t('刷新')}{' '}
-        </Button>
+        </Button>}
         {message && <span role="status">{message}</span>}
       </div>
-      <div className={page === 'approvals' ? 'approval-workspace' : 'two-column'}>
-        {page !== 'approvals' && (
+      {!selected && conversations.sort((a:any,b:any)=>Number(b.id===focusDecision?.conversationId)-Number(a.id===focusDecision?.conversationId)).map((c:any)=><section className="inbox-question" key={c.id}>
+        <h2>{[...new Set([data.personas.find((p:any)=>p.id===c.personaId)?.name, c.title].filter(Boolean))].join(' · ')}</h2>
+        <ConversationInteractions id={c.id} act={act} focusId={focusDecision?.interactionId}/>
+      </section>)}
+      <div className={inbox?'inbox-layout':'two-column'}>
+        {!inbox && (
           <div className="card feature-form">
             {['channels', 'channel-connections'].includes(page) && (
               <>
@@ -158,7 +194,7 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                       <span>{t('通道类型')}</span>
                       <select
                         value={form.adapter ?? ''}
-                        onChange={(e) => set('adapter', e.target.value)}
+                        onChange={(e) => setForm({...form,adapter:e.target.value,peer:'',alias:''})}
                       >
                         <option value="">{t('Choose an adapter')}</option>
                         {form.adapter && !rows.adapters?.some((a: any) => a.id === form.adapter && a.state === 'active') &&
@@ -172,10 +208,15 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                           ))}
                       </select>
                     </label>
-                    {text(
-                      'peer',
-                      t('External contact (QQ: c2c:openid or group:openid)'),
-                    )}
+                    <label className="field">
+                      <span>{t('联系人备注')}</span>
+                      <input value={form.alias??''} maxLength={48} placeholder={t('选填，例如：我的手机')} onChange={e=>set('alias',e.target.value)}/>
+                    </label>
+                    <details open={!form.id||undefined} className="contact-identity">
+                      <summary>{t('联系人标识')}</summary>
+                      <Input label={t('External contact (QQ: c2c:openid or group:openid)')} value={form.peer}
+                        onChange={(peer:string)=>setForm({...form,peer,alias:form.id?'':form.alias})}/>
+                    </details>
                     <label className="field">
                       <span>{t('目标会话')}</span>
                       <select
@@ -201,8 +242,9 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                             id: form.id,
                             adapter: form.adapter,
                             peer: form.peer,
+                            alias: form.alias??'',
                             conversationId: targetConversation,
-                            enabled: true,
+                            enabled: form.enabled??true,
                           });
                           setForm({});
                         })
@@ -217,30 +259,19 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                       <button
                         className="document-row"
                         key={p.adapter + p.peer}
-                        onClick={(e) => { const details = e.currentTarget.parentElement?.querySelector('details'); if (details) details.open = true; setForm({ ...form, adapter: p.adapter, peer: p.peer }); }}
+                        onClick={(e) => { const details = e.currentTarget.parentElement?.querySelector('details'); if (details) details.open = true; setForm({adapter:p.adapter,peer:p.peer,conversationId:targetConversation}); }}
                       >
-                        {p.adapter} · {p.peer}
+                        <span title={p.peer}>{t(p.displayName)}</span>
                       </button>
                     ))}
                     <p className="muted">
                       {' '}
                       {t(
-                        '未绑定的联系人不会调用模型。Observe 不自动发送 QQ；平台对主动推送、回复时限和条数另有约束。',
+                        '绑定后，伙伴可以在对应的聊天里回复。主动消息的接收位置由各任务指定。',
                       )}{' '}
                     </p>
                   </>
                 )}
-              </>
-            )}
-            {page === 'approvals' && (
-              <>
-                <h2>{t('Review before execution')}</h2>
-                <p>
-                  {' '}
-                  {t(
-                    '核对完整内容后在这里批准或拒绝。邮件等插件只负责提出操作；消息通道不能代替你的审批决定。',
-                  )}{' '}
-                </p>
               </>
             )}
             {page === 'scheduler' && (
@@ -324,16 +355,27 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
             {page === 'backup' && (
               <>
                 <h2>{t('Create a complete backup')}</h2>
+                <p className="muted">{t('备份包含伙伴、会话和受管资料。换机时请重新配置凭据，外部文件需单独迁移。')}</p>
+                <p>{t('当前数据目录')} · <code>{rows.dataRoot}</code></p>
+                {rows.migration?.state==='pending'?<div className="stack"><p>{t('重启后切换至')} · {rows.migration.destination}</p>
+                <Button secondary onClick={()=>run(()=>rpc('storage.cancel'))}>{t('取消迁移')}</Button></div>
+                :rows.verified&&<Button secondary onClick={async()=>{
+                  if(await confirmAction({title:t('下次启动使用此副本？'),description:<>{rows.verified}<p>{t('保留原目录。请核对服务凭据和工作端，避免两台设备重复执行任务。')}</p></>}))
+                    await run(()=>rpc('backup.useRestored',{destination:rows.verified,confirmed:true}));
+                }}>{t('下次启动使用恢复的副本')}</Button>}
+                {rows.last?.at&&<p>{t('最近成功备份')} · <AppTime at={rows.last.at}/> · {(rows.last.bytes/1024**3).toFixed(2)} GiB</p>}
+                {rows.failure&&<p role="alert" className="warning">{rows.failure}</p>}
+                <label className="inline-toggle"><input type="checkbox" checked={form.packed??data.pluginSettings.backup?.packed??false} onChange={e=>set('packed',e.target.checked)}/>{t('打包为 ZIP，适合网盘同步')}</label>
                 <PathInput directory label={t('备份目录')} value={form.backupDir ?? data.pluginSettings.backup?.directory ?? ''}
                   onChange={(value: string) => set('backupDir', value)} />
                 <Button
                   disabled={busy || rows.busy || !(form.backupDir ?? data.pluginSettings.backup?.directory)?.trim()}
                   onClick={() =>
                     run(async () => {
-                      if (form.backupDir !== undefined && form.backupDir !== data.pluginSettings.backup?.directory)
-                        await rpc('settings.save', { pluginId: 'backup', value: { ...data.pluginSettings.backup, directory: form.backupDir } });
+                      if (form.packed!==undefined||form.backupDir !== undefined && form.backupDir !== data.pluginSettings.backup?.directory)
+                        await rpc('settings.save', { pluginId: 'backup', value: { ...data.pluginSettings.backup, directory: form.backupDir??data.pluginSettings.backup?.directory, packed:form.packed??data.pluginSettings.backup?.packed } });
                       const r = await rpc('backup.run');
-                      setMessage('Backup: ' + r.directory);
+                      setMessage(t('备份完成')+' · '+r.directory);
                     })
                   }
                 >
@@ -346,7 +388,7 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                   onClick={() =>
                     run(async () => {
                       const r = await rpc('backup.inspect', { directory: form.directory });
-                      setMessage(r.valid ? 'Checksum verified' : 'Verification failed');
+                      setMessage(t(r.valid ? '校验通过' : '校验失败'));
                     })
                   }
                 >
@@ -374,24 +416,13 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                           confirmed: true,
                           migrate:Boolean(form.migrate),
                         });
-                        setMessage('Restored: ' + r.directory + ' · use ECHO_DATA_DIR to open it.');
+                        setMessage(t('已恢复至新目录，当前数据未切换。')+' '+r.directory);
                       });
                   }}
                 >
                   {' '}
                   {t('Restore to new directory')}{' '}
                 </Button></details>
-              </>
-            )}
-            {page === 'notifications' && (
-              <>
-                <h2>{t('Notification inbox')}</h2>
-                <p>{t('程序通知保留独立作者与投递回执，不会冒充你的聊天消息。')}</p>
-                {rows.channels?.map((c: any) => (
-                  <p key={c.id}>
-                    {t(c.label)} · {c.state}
-                  </p>
-                ))}
               </>
             )}
           </div>
@@ -415,11 +446,11 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
           )}
           {loaded &&
             ((Array.isArray(rows) && !rows.length) ||
-              (page === 'approvals' && !rows.items?.length) ||
+              (decisions && !rows.items?.length && !conversations.length && !selected) ||
               (page === 'notifications' && !rows.items?.length) ||
               (page === 'scheduler' && !rows.jobs?.length) ||
               (page === 'backup' && !rows.last)) && (
-              <EmptyState title={page === 'approvals' ? t('目前没有待审批操作') : page === 'notifications' ? t('暂无新通知') : t('还没有记录')} icon={page} />
+              <EmptyState title={page === 'approvals' ? t('暂无待处理事项') : page === 'notifications' ? t('暂无新通知') : t('还没有记录')} icon={page} />
             )}
 
           {page === 'channels' && (
@@ -428,14 +459,14 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
               {rows.bindings?.map((b: any) => (
                 <section key={b.id}>
                   <b>
-                    {b.adapter} · {b.peer}
+                    {t(b.displayName)}
                   </b>
                   <p>
                     {data.conversations.find((c: any) => c.id === b.conversationId)?.title ??
                       b.conversationId}{' '}
                     · {b.enabled ? t('enabled') : t('disabled')}
                   </p>
-                  <button onClick={() => setForm(b)}>{t('Edit')}</button>
+                  <button onClick={() => {setForm(b);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.feature-channels input[maxlength="48"]')?.focus())}}>{t('Edit')}</button>
                   <button
                     className="text-button danger"
                     onClick={async () => {
@@ -465,9 +496,9 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
               {rows.deliveries?.map((d: any) => (
                 <section key={d.id}>
                   <p>
-                    {d.adapter} · {statusText(d.state)}
+                    {t(rows.adapters?.find((a:any)=>a.id===d.adapter)?.label??d.adapter)} · {statusText(d.state)}
                   </p>
-                  <small>{d.id}</small>
+                  <details><summary>{t('技术回执')}</summary><small>{d.id}</small></details>
                   <div className="row">
                     <Button
                       disabled={busy}
@@ -507,10 +538,14 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
               )}</details>
             </>
           )}
-          {page === 'approvals' && (
+          {decisions && (
             <>
-              <h2>{t('Pending decisions and receipts')}</h2>
-              {rows.items?.map((r: any) => (
+              {(rows.total>25||offset>0)&&<div className="row">
+                <Button secondary disabled={!offset} onClick={()=>{setSelected(undefined);move(Math.max(0,offset-25))}}>{t('上一页')}</Button>
+                <span>{Math.floor(offset/25)+1} / {Math.max(1,Math.ceil(rows.total/25))}</span>
+                <Button secondary disabled={offset+25>=rows.total} onClick={()=>{setSelected(undefined);move(offset+25)}}>{t('下一页')}</Button>
+              </div>}
+              {!selected&&rows.items?.map((r: any) => (
                 <button
                   key={r.id}
                   className="document-row"
@@ -518,17 +553,18 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                     run(async () => setSelected(await rpc('approvals.get', { id: r.id })))
                   }
                 >
-                  <b>{t(r.title)}</b>
+                  <b>{r.personaId ? (data.personas.find((p:any)=>p.id===r.personaId)?.name??'Echo')+' · ' : ''}{t(r.title)}</b>
                   <small>
-                    {statusText(r.state)} · {r.createdAt}
+                    {isHistory ? (r.state==='pending'?t('已过期'):statusText(r.state)) : t(r.state==='unknown'?'核对结果':'查看并决定')} · <AppTime at={r.createdAt}/>
                   </small>
                 </button>
               ))}
               {selected && (
                 <article>
+                  <button className="text-button" onClick={()=>setSelected(undefined)}>{t('返回列表')}</button>
                   <h3>{t(selected.title)}</h3>
                   <p>
-                    {statusText(selected.state)} · {selected.executor}
+                    {selected.state==='pending'&&!liveDecision(selected,Date.now())?t('已过期'):statusText(selected.state)} · <AppTime at={selected.createdAt}/>
                   </p>
                   {selected.details?.map((d: any, i: number) => (
                     <section key={i}>
@@ -569,7 +605,7 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                   {!selected.error && typeof selected.receipt?.reason === 'string' && (
                     <p className="warning">{t(selected.receipt.reason)}</p>
                   )}
-                  {selected.state === 'pending' && (
+                  {!isHistory&&selected.state === 'pending' && Date.parse(selected.expiresAt)>Date.now() && (
                     <div className="row">
                       <Button
                         disabled={busy}
@@ -596,7 +632,7 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
                         {' '}
                         {t('Approve')}{' '}
                       </Button>
-                      <Button
+                      <Button secondary
                         disabled={busy}
                         onClick={() =>
                           run(async () =>
@@ -637,9 +673,9 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
             <>
               {rows.jobs?.map((j: any) => (
                 <div className="card" key={j.id}>
-                  <h3>{j.name}</h3>
+                  <h3>{t(j.name)}</h3>
                   <p>
-                    {j.provider} · {j.enabled ? t('enabled') : t('disabled')}
+                    {t(rows.providers?.find((p:any)=>p.id===j.provider)?.label??j.provider)} · {j.enabled ? t('已启用') : t('已停用')}
                     {j.blocked ? t(' · blocked: reconcile unknown execution') : ''}
                   </p>
                   <button
@@ -669,7 +705,7 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
               <h3>{t('Executions')}</h3>
               {rows.runs?.map((r: any) => (
                 <p key={r.id}>
-                  {r.startedAt} · {statusText(r.state)}
+                  <AppTime at={r.startedAt} detail/> · {r.reconciled?t('已核对'):statusText(r.state)}
                   {r.state === 'unknown' && (
                     <button
                       onClick={async () => {
@@ -703,16 +739,13 @@ function UtilityPage({ page, data, act, personaId, setPage, embedded = false }: 
           )}
           {page === 'notifications' &&
             rows.items?.map((n: any) => (
-              <div key={n.id}>
+              <div className="inbox-notice" key={n.id}>
                 <h3>{n.title}</h3>
                 <p>{n.text}</p>
                 <small>
-                  {n.createdAt} · {statusText(n.state)}
+                  <AppTime at={n.createdAt}/> · {t(n.state==='read'?'已读':'未读')}
                 </small>
-                <button onClick={() => run(() => rpc('notifications.read', { id: n.id }))}>
-                  {' '}
-                  {t('Mark read')}{' '}
-                </button>
+                {n.state!=='read' && <button className="text-button" onClick={() => run(() => rpc('notifications.read', { id: n.id }))}>{t('Mark read')}</button>}
                 {rows.channels
                   ?.filter((c: any) => c.state === 'active')
                   .map((c: any) => (

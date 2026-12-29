@@ -19,8 +19,20 @@ export const preferencesSchema = z.object({
     .regex(/^#[0-9a-f]{6}$/i)
     .default('#1f647a'),
   theme: z.enum(['system', 'light', 'dark']).optional(),
-  chatFontSize: z.number().int().min(14).max(18).optional(),
-  uiFontSize: z.number().int().min(14).max(16).optional(),
+  chatFontSize: z.number().int().min(14).max(24).optional(),
+  uiFontSize: z.number().int().min(13).max(19).optional(),
+  font: z.enum(['system','yahei','deng','song']).optional(),
+  zoom: z.number().int().min(90).max(130).multipleOf(10).optional(),
+  landing: z.enum(['home','last','chat']).optional(),
+  shortcut: z.enum(['k','/']).optional(),
+  sendKey: z.enum(['enter','ctrl-enter']).optional(),
+  showTime: z.boolean().optional(),
+  closeToTray: z.boolean().optional(),
+  alerts: z.enum(['off','decisions','all']).optional(),
+  alertSound: z.boolean().optional(),
+  quiet: z.boolean().optional(),
+  quietFrom: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  quietTo: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   reducedMotion: z.boolean().optional(),
   highContrast: z.boolean().optional(),
 });
@@ -171,6 +183,7 @@ export type ModelInput = {
   native?: import('./transcript.ts').TranscriptMessage;
 };
 export type AgentPrincipal = {
+  runId?: string;
   conversationId: string;
   personaId: string;
 };
@@ -203,6 +216,8 @@ export type GenerateRequest = {
   replyImageKeys?: string[];
   /** The caller permits ending this turn without delivering to any target. */
   allowSilence?: boolean;
+  /** The coordinator has durably assigned a follow-up instead of reporting this intermediate result. */
+  reportDeferred?: () => boolean;
 };
 export type GenerateResult = {
   text: string;
@@ -359,6 +374,10 @@ export const observationConfigSchema = z.object({
   historyRounds: z.number().int().min(0).max(10).default(2),
   visionReasoning: reasoning.default('inherit'),
   visionProfileId: id.optional(),
+  analysisEnabled: z.boolean().optional(),
+  analysisProfileId: id.optional(),
+  analysisReasoning: reasoning.optional(),
+  compaction: contextCompaction.optional(),
   interactionReasoning: reasoning.default('inherit'),
   width: z.number().int().min(280).max(1600).default(840),
   quality: z.number().int().min(35).max(95).default(75),

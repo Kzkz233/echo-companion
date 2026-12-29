@@ -175,11 +175,12 @@ export class Characters {
         revision: role.revision,
         features: roleFeatures,
         configurations,
+        followDefault: role.followDefault,
         profileId: this.store.binding(role.mainConversationId)?.profileId ?? '',
         reasoning: main?.reasoning,
         permissions: main?.permissions,
         compaction: main?.compaction,
-        toolPermissions: roleToolGrants(this.store, role),
+        toolPermissions: role.applicationTools ? [] : role.toolPermissions ?? roleToolGrants(this.store, role),
         independentToolGrants: role.independentToolGrants,
         routes: characterRoutes,
         tasks,
@@ -220,7 +221,7 @@ export class Characters {
           await this.savePersona(persona);
           const role = this.store.document<CharacterRecord>('characters',roleId);
           if (role) this.store.put('characters',roleId,{...role,revision:role.revision+1});
-          this.events.emit('characters.updated',{personaId:roleId});
+          this.events.emit('characters.updated',{personaId:roleId,authorityChanged:false});
         }
         if (!preserveDraft) this.store.remove('character-drafts',roleId);
         this.store.saveReceipt(key,{hash,state:'completed',roleId});
@@ -228,10 +229,28 @@ export class Characters {
       }
       const catalog = await this.catalog();
       const draft = edit ? mergeCharacter(await this.read(roleId, catalog), edit.changes) : characterDraft.parse(raw);
+      if (draft.followDefault) {
+        const current=this.store.get<Record<string,string>>('routes',{})['core.chat'];
+        invariant(current && draft.profileId===current,'revision_conflict','应用默认模型已变化，请重新打开后选择。');
+      }
       draft.features = draft.features.filter(feature => !applicationOnlyCharacterFeatures.has(feature));
       for (const feature of applicationOnlyCharacterFeatures) delete draft.configurations[feature];
       personaSchema.parse(draft.persona);
       const previous = this.record(roleId, []);
+      // Bind the registered task and its dependencies at save time, including
+      // API-created drafts. No second per-companion plugin admission step.
+      const attach = (key:string) => {
+        const f=catalog.features.find(v=>v.id===key);
+        if(!f||draft.features.includes(key))return;
+        draft.features.push(key);
+        for(const dep of f.requires??[])attach(dep);
+      };
+      for(const row of draft.tasks.filter(t=>touchesTasks(t)&&t.enabledWhenAvailable===undefined)){
+        const feature=catalog.features.find(v=>v.taskTypes?.includes(row.type));
+        const existing=previous.taskIds.find(t=>taskKey(t)===taskKey(row));
+        if(feature && (!existing || !previous.features.includes(feature.id) && row.settings.enabled===true))attach(feature.id);
+      }
+      const featureSetChanged=changed('features') || draft.features.some(f=>!previous.features.includes(f));
       const declaredTasks = await this.router.inference.tasks();
       const characterTaskIds = new Set(
         declaredTasks
@@ -253,7 +272,7 @@ export class Characters {
         const type = catalog.taskTypes.find((type) => type.id === task.type);
         const available =
           type &&
-          (draft.features.includes(type.owner) ||
+          (type.scope==='character' && !catalog.features.some(f=>f.id===type.owner||f.taskTypes?.includes(type.id)) || draft.features.includes(type.owner) ||
             catalog.features.some(
               (feature) =>
                 draft.features.includes(feature.id) && feature.taskTypes?.includes(task.type),
@@ -308,7 +327,7 @@ export class Characters {
           'feature_missing',
           '请先安装并启用伙伴能力：' + feature,
         );
-        if (featureChanged(feature) || changed('features') && !previous.features.includes(feature)) normalized[feature] = (
+        if (featureChanged(feature) || featureSetChanged && !previous.features.includes(feature)) normalized[feature] = (
           await this.feature(feature, 'validate', roleId, draft.configurations[feature] ?? {})
         ).value;
         const dependencies = catalog.features.find((f) => f.id === feature)?.requires ?? [];
@@ -349,7 +368,7 @@ export class Characters {
         const type = catalog.taskTypes.find((t) => t.id === task.type);
         invariant(
           type &&
-            (task.enabledWhenAvailable !== undefined ||
+            (type.scope==='character' && !catalog.features.some(f=>f.id===type.owner||f.taskTypes?.includes(type.id)) || task.enabledWhenAvailable !== undefined ||
               draft.features.includes(type.owner) ||
               catalog.features.some(
                 (feature) =>
@@ -396,11 +415,13 @@ export class Characters {
       const referencedTasks = draft.tasks.filter(t => touchesTasks(t));
       const retained = previous.taskIds.filter(t => !removed.has(taskKey(t)) &&
         !referencedTasks.some(other => taskKey(t) === taskKey(other)));
+      const shared = previous.applicationTools ?? (!previous.mainConversationId && !draft.independentToolGrants && draft.toolPermissions.length===0);
       const role: CharacterRecord = {
-        ...previous, id:roleId, revision, mainConversationId:conversationId, state:'configuring',
-        ...(changed('features') && {features:draft.features}),
+        ...previous, applicationTools:shared, id:roleId, revision, mainConversationId:conversationId, state:'configuring',
+        ...(featureSetChanged && {features:draft.features}),
+        ...(changed('followDefault') && {followDefault:draft.followDefault}),
         ...(changed('toolPermissions') && {toolPermissions:[...new Set(draft.toolPermissions)]}),
-        ...(changed('independentToolGrants') && {independentToolGrants:draft.independentToolGrants || previous.independentToolGrants}),
+        ...(changed('independentToolGrants') && {independentToolGrants:shared || draft.independentToolGrants || previous.independentToolGrants}),
         ...((changed('routes') || changed('features')) && {routes:draft.routes}),
         ...(changed('package') && {package:draft.package}),
         taskIds: [...retained,...referencedTasks.map(({id,type,templateId,enabledWhenAvailable}) =>
@@ -415,9 +436,11 @@ export class Characters {
       });
       if (changed('persona')) await this.savePersona(draft.persona);
       this.store.put('characters', roleId, edit ? {...role,taskIds:previous.taskIds} : role);
-      // Suspend role-owned displays/tasks during every configuration transaction,
-      // including edits whose extension configuration itself did not change.
-      this.events.emit('characters.updated', { personaId: roleId });
+      // Only execution authority changes invalidate delegated work. The task owner
+      // handles its own changes; a display-name edit is not a revocation.
+      const authorityChanged = !edit || featureSetChanged || featureChanged('delegation') ||
+        ['permissions','toolPermissions','independentToolGrants'].some(changed);
+      if (authorityChanged) this.events.emit('characters.updated', { personaId: roleId, authorityChanged });
       const existing = this.store.conversation(conversationId);
       if (!existing || ['permissions','compaction','reasoning'].some(changed)) this.store.saveConversation({
         id: conversationId,
@@ -445,7 +468,7 @@ export class Characters {
         .forEach(visit);
       for (const feature of ordered)
         if (
-          changed('features') && !previous.features.includes(feature) ||
+          featureSetChanged && !previous.features.includes(feature) ||
           featureChanged(feature) && !isDeepStrictEqual(
             (await this.feature(feature, 'read', roleId)).value,
             normalized[feature],
@@ -499,7 +522,7 @@ export class Characters {
       this.store.put('characters', roleId, { ...role, state: 'ready', issue:undefined });
       this.store.remove('character-drafts', roleId);
       this.store.saveReceipt(key, { hash, revision, state: 'completed', roleId });
-      this.events.emit('characters.updated', { personaId: roleId });
+      this.events.emit('characters.updated', { personaId: roleId, authorityChanged });
       return edit ? {persona:draft.persona} : this.read(roleId);
     } catch (error) {
       const role = this.store.document<CharacterRecord>('characters', roleId);
@@ -738,7 +761,7 @@ export class Characters {
         input,
         output: z.unknown(),
         permission: 'persona.write',
-        mcp: false,
+        agentTool: false,
         run: (v, _c, signal) => run(v, signal),
       });
     op('character.catalog', '读取伙伴创建与编辑能力', z.object({}), () => this.catalog(true));

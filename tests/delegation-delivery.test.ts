@@ -55,12 +55,11 @@ test('a corrected retry in the same parent turn replaces the failed attempt with
     if (request.messages.at(-1)?.text.includes('以下是任务执行结果')) {
       handoffs++; returned = request.messages.at(-1)!.text; return submitFixtureReplies(request);
     }
-    // Use the same MCP identity that real main-agent tool calls carry.
-    const caller = { kind: 'mcp' as const, personaId: 'retry-role', conversationId: role.mainConversationId, permissions: new Set(['delegation.write']) };
-    const guide = request.messages.map(m => m.text).join('\n');
-    const authority = guide.match(/本轮委派接口 authority=([^\s]+)/)?.[1];
+    const caller = { kind:'agent' as const, ...request.principal!, permissions: new Set(['delegation.write']) };
+    assert(!request.messages.some(m=>m.text.includes('authority=')));
+    await assert.rejects(app.registry.call('delegation.request',{requestId:'stale',goal:'test',acceptance:'test'},{...caller,runId:'old-turn'}));
     for (let i = 0; i < 2; i++) {
-      const task = await app.registry.call('delegation.request', { requestId: 'retry-' + i, authority,
+      const task = await app.registry.call('delegation.request', { requestId: 'retry-' + i,
         goal: 'Same goal', acceptance: 'Same evidence', context: 'Same scope' }, caller);
       await until(() => ['completed', 'failed'].includes(app.store.document<any>('delegated-tasks', task.id)?.state));
     }
@@ -73,6 +72,38 @@ test('a corrected retry in the same parent turn replaces the failed attempt with
   const failed = app.store.documents<any>('delegated-tasks').find(task => task.state === 'failed');
   assert(failed?.supersededBy);
   assert.equal(app.store.receipt('delegation-return-' + failed.id + '.1')?.state, 'superseded');
+});
+
+test('two requests in one conversation can report independently to the same destination', async t=>{
+  const app=await setup(t),backend=new FakeBackend();
+  app.router.backends.set('api',backend);
+  const role=await app.registry.call('persona.character.commit',{requestId:'independent',draft:characterDraft.parse({
+    persona:{id:'independent',name:'Test',prompt:'Synthetic'}, profileId:'test',features:['delegation'],
+    configurations:{delegation:{authorizationVersion:3,concurrency:2,reportOnCompletion:true}}
+  })},internal);
+  let release!:()=>void;
+  const blocked=new Promise<void>(r=>release=r);
+  const reports:string[]=[];
+  backend.responder=async req=>{
+    const body=req.messages.at(-1)!.text;
+    if(req.principal?.conversationId.startsWith('worker-')){
+      if(body.includes('slow-test'))await blocked;
+      return {text:'done'};
+    }
+    if(body.includes('以下是任务执行结果'))reports.push(body);
+    return submitFixtureReplies(req)
+  };
+  try{
+    for(const goal of ['slow-test','fast-test']) await app.registry.call('delegation.request',{
+      conversationId:role.mainConversationId,goal,acceptance:'Check evidence',requestId:goal
+    },internal);
+    await until(()=>reports.length===1);
+    assert.match(reports[0],/fast-test/);
+    assert.doesNotMatch(reports[0],/slow-test/);
+    release();
+    await until(()=>reports.length===2);
+    assert.match(reports[1],/slow-test/);
+  }finally{release()}
 });
 
 test('worker handoffs retain originating channel grants and keep different destinations in separate turns', async (t) => {

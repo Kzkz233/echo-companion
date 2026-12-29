@@ -62,6 +62,9 @@ test('per-task execution is bounded by role model, directory, tool and duration 
   });
   app.store.set('mcp.permissions', ['memory.read', 'memory.write']);
   const authorize = (value: any) => authorizeExecution(app.store, 'fixture', 'main', policy, value);
+  const withMissing=await authorizeExecution(app.store,'fixture','main',{...policy,
+    workspaces:[{path:outside+'-offline',write:false},...policy.workspaces]},{projectDirectory:read});
+  assert.equal(withMissing.projectDirectory,read);
   const defaults = await authorize({});
   assert.equal(defaults.profileId, 'main');
   assert.equal(defaults.projectDirectory, read);

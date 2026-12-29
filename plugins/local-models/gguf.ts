@@ -4,7 +4,8 @@ import { stat, open } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { fork, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
+import { createServer } from 'node:http';
+import { listenBrowserHttp } from '../../packages/kernel/http-listener.ts';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { invariant } from '../../packages/contracts/index.ts';
@@ -105,14 +106,13 @@ export class GgufSession {
       '请选择 llama-server 可执行文件',
     );
     invariant(!images || o.projector, 'projector_missing', '图片向量需要匹配的 GGUF 投影文件');
-    const port = await new Promise<number>((ok, no) => {
-      const s = createServer();
-      s.once('error', no);
-      s.listen(0, '127.0.0.1', () => {
-        const p = (s.address() as any).port;
-        s.close(() => ok(p));
-      });
-    });
+    // The readiness probe and embedding requests use Fetch. Windows can
+    // allocate a browser-blocked port even for a loopback-only server.
+    const probe = createServer();
+    const port = await listenBrowserHttp(probe);
+    await new Promise<void>((resolve, reject) =>
+      probe.close(error => error ? reject(error) : resolve()),
+    );
     this.base = `http://127.0.0.1:${port}`;
     const alias = 'echo-' + randomUUID();
     const args = [

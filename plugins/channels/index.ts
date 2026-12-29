@@ -18,6 +18,7 @@ import { type TriggerActions } from '../../packages/kernel/trigger-actions.ts';
 const bindingSchema = z.object({
   id: id.optional(),
   adapter: z.string().min(1),
+  alias: z.string().trim().max(48).regex(/^[^\p{Cc}\p{Cf}]*$/u).optional(),
   peer: z.string().min(1).max(300),
   conversationId: id,
   enabled: z.boolean().default(true),
@@ -25,6 +26,18 @@ const bindingSchema = z.object({
 });
 type Binding = z.infer<typeof bindingSchema> & { id: string; recipientKey?: string; automaticSources?: string[]; automaticTriggerKinds?: string[] };
 const destinationId = (binding: Binding) => 'channels.binding.' + (binding.recipientKey ?? binding.id);
+// Display labels are deliberately independent of routing and receipt identity.
+type Peer = Pick<Binding,'adapter'|'peer'|'alias'>;
+function contactTitle(b:Peer, service:string) {
+  if (b.adapter==='qq.bot') return b.alias?'QQ · '+b.alias:
+    b.peer.startsWith('group:')?'QQ 群聊':'QQ 私聊';
+  return service+' · '+(b.alias||b.peer);
+}
+function contactLabel(b:Peer, service:string, peers:Peer[]){
+  const title=contactTitle(b,service);
+  const duplicate=peers.some(p=>p.adapter===b.adapter&&p.peer!==b.peer&&contactTitle(p,service)===title);
+  return duplicate ? title+' · '+createHash('sha256').update(b.peer).digest('hex').slice(0,6).toUpperCase() : title;
+}
 // Keep the existing revision for all previously enabled bindings. Enabled is a
 // permission checked at send time; disabling a binding does not change its peer.
 const outputRevision = (binding: Binding) =>
@@ -299,7 +312,8 @@ export class Channels {
           if (input.action === 'list') {
             const checks = ctx.capabilities.list(availability);
             const images = ctx.capabilities.list('channels.image-adapters@1');
-            const targets = await Promise.all(this.bindings().filter(b => b.conversationId === input.conversationId).map(async binding => {
+            const contacts=this.bindings();
+            const targets = await Promise.all(contacts.filter(b => b.conversationId === input.conversationId).map(async binding => {
               const sender = this.sender(binding.adapter);
               const check = checks.find(p => p.id === binding.adapter);
               let eligibility: z.infer<typeof status> = binding.enabled
@@ -316,7 +330,7 @@ export class Channels {
               }
               return {
                 ...eligibility, id:destinationId(binding),
-                label:(sender?.label ?? binding.adapter) + ' · ' + binding.peer,
+                label:contactLabel(binding,sender?.label??binding.adapter,contacts),
                 presentation:'external', style:binding.adapter === 'qq.bot' ? 'external' : binding.adapter,
                 supportsImages:images.some(p => p.id === binding.adapter && p.state === 'active'),
                 revision:outputRevision(binding),
@@ -351,9 +365,16 @@ export class Channels {
           'Bindings, discovered peers and delivery receipts',
           z.object({ before: id.optional(), limit: z.number().int().min(1).max(200).default(200) }),
           'channels.read',
-          (v) => ({
-            bindings: this.bindings(),
-            peers: this.store.documents('channel-peers'),
+          (v) => {
+            const bindings=this.bindings();
+            const peers=this.store.documents<Peer>('channel-peers');
+            const title=(p:Peer)=>this.sender(p.adapter)?.label??p.adapter;
+            return {
+            bindings: bindings.map(b=>({...b,displayName:contactLabel(b,title(b),bindings)})),
+            peers: peers.map(p=>{
+              const existing=bindings.find(b=>b.adapter===p.adapter&&b.peer===p.peer);
+              return {...p,displayName:contactLabel(existing??p,title(p),peers)};
+            }),
             deliveries: this.store
               .documentHistory<any>('channel-outbound', 'createdAt', v.limit, v.before, true)
               .map(({ payload, receipt, ...row }) => ({
@@ -364,7 +385,7 @@ export class Channels {
             triggerSources: this.triggerActions
               .sources()
               .filter((source) => hasScopedSignalKey(source.id)),
-          }),
+          }},
         );
         op(
           'bind',
@@ -399,7 +420,7 @@ export class Channels {
             const recipientKey = changedRecipient ? randomUUID() : previous?.recipientKey;
             const row = { ...(samePeer && previous?.automaticSources && { automaticSources: previous.automaticSources }),
               ...(samePeer && previous?.automaticTriggerKinds && { automaticTriggerKinds: previous.automaticTriggerKinds }),
-              ...v, textMode, id: v.id ?? randomUUID(), ...(recipientKey && { recipientKey }) };
+              ...v, alias: (v.alias ?? (samePeer?previous?.alias:undefined)) || undefined, textMode, id: v.id ?? randomUUID(), ...(recipientKey && { recipientKey }) };
             this.store.put('channel-bindings', row.id, row);
             this.events.emit('channels.updated', {});
             return row;
@@ -434,7 +455,7 @@ export class Channels {
           owner: 'channels',
           description: 'Receive attributed input from its adapter',
           permission: 'channels.receive',
-          mcp: false,
+          agentTool: false,
           input: z.object({
             adapter: z.string(),
             peer: z.string(),

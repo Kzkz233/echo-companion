@@ -101,7 +101,7 @@ try {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.locator('[data-section="agenda"]').click();
-  await page.getByRole('heading', { name: '日历与提醒', exact: true }).waitFor();
+  await page.getByRole('button',{name:'展开日程',exact:true}).click();
   const target = page
     .locator('.calendar-day')
     .filter({ has: page.locator('time[datetime="' + tomorrow + '"]') });

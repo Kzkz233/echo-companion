@@ -1,6 +1,9 @@
-import type { ReactNode, KeyboardEvent } from 'react';
+import {createPortal} from 'react-dom';
+import {useApp} from './workbench-context.ts';
+import {type ReactNode, type KeyboardEvent} from 'react';
 import { Icon } from './ui.tsx';
-import { t } from './i18n.ts';
+import { useAppTimezone, useMessageNow } from './message-time.tsx';
+import { t,locale } from './i18n.ts';
 import { BrandMark, BrandWordmark } from './brand.tsx';
 import { WindowControls, nativeWindowChrome } from './window-chrome.tsx';
 
@@ -8,47 +11,29 @@ export type PageTab = { id: string; text: string; badge?: ReactNode };
 
 /** Status changes use a reserved slot in every navigation scope. */
 export function HeaderStatus({
-  working,
   interactions,
+  unread,
   openPending,
 }: {
-  working: boolean;
   interactions: number;
+  unread: number;
   openPending: () => void;
 }) {
   return (
     <span className="header-status-slot">
-      {interactions > 0 ? (
-        <button
-          className="icon-button"
-          onClick={openPending}
-          title={t('待确认') + ' · ' + interactions}
-          aria-label={t('待确认') + ' · ' + interactions}
-        >
-          <Icon name="approvals" size={17} />
-          <span className="unread-dot" aria-hidden="true" />
-        </button>
-      ) : working ? (
-        <span role="status" aria-label={t('正在处理')}>
-          <span className="spinner" />
-        </span>
-      ) : null}
+      <button className="icon-button" aria-haspopup="dialog" onClick={openPending}
+        title={t('通知中心')+(interactions?' · '+t('待确认')+' '+interactions:'')}
+        aria-label={t('通知中心')}>
+        <Icon name="notifications" size={18}/>
+        {interactions>0?<b className="decision-count">{interactions>99?'99+':interactions}</b>:unread>0&&<span className="unread-dot"/>}
+      </button>
     </span>
   );
 }
-export function RoleHeaderActions({ configure }: { configure: () => void }) {
-  return (
-    <>
-      <button
-        className="icon-button"
-        title={t('配置伙伴')}
-        aria-label={t('配置伙伴')}
-        onClick={configure}
-      >
-        <Icon name="settings" size={17} />
-      </button>
-    </>
-  );
+export function RoleHeaderActions({configure}:{configure:()=>void}){
+  return <button type="button" className="partner-configure" title={t('伙伴偏好')} aria-label={t('配置伙伴')} onClick={configure}>
+    <Icon name="settings" size={16}/><span>{t('偏好')}</span>
+  </button>;
 }
 
 /** Parent navigation owns its geometry; selecting a child only changes its state. */
@@ -109,7 +94,16 @@ export function PageTabs({
   );
 }
 
-/** This header stays outside the child outlet and contains no child page title. */
+/** Registered page actions keep their owning component's state and events. */
+export function PageHeading({children}:{children:ReactNode}){
+  const host=useApp()?.heading;
+  return host ? createPortal(children,host) : <>{children}</>;
+}
+function TodayDate(){
+  const now=useMessageNow(),timeZone=useAppTimezone();
+  const format=(options:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat(locale(),{...options,timeZone}).format(now);
+  return <time>{format({month:'long',day:'numeric'})} · {format({weekday:'long'})}</time>;
+}
 export function PageHeader({
   scope,
   title,
@@ -117,7 +111,7 @@ export function PageHeader({
   tabs,
   actions,
   brand = false,
-  status,
+  status, portrait, today,bindHeading,inlineTabs,
 }: {
   scope: string;
   title: string;
@@ -125,11 +119,15 @@ export function PageHeader({
   tabs?: ReactNode;
   actions: ReactNode;
   brand?: boolean;
+  portrait?: ReactNode;
+  today?:boolean;
+  inlineTabs?:boolean;
+  bindHeading?:(node:HTMLDivElement|null)=>void;
   status?: ReactNode;
 }) {
   return (
-    <header
-      className={'topbar' + (role ? ' role-topbar' : '')}
+    <><header
+      className={'topbar' + (role ? ' role-topbar' : today?' today-bar':bindHeading?' integrated-bar':'')}
       data-tauri-drag-region={nativeWindowChrome ? 'deep' : undefined}
     >
       {brand && nativeWindowChrome && (
@@ -138,15 +136,18 @@ export function PageHeader({
           <BrandWordmark />
         </div>
       )}
-      <div className="header-identity">
-        <span className="breadcrumb">{t(scope)}</span>
-        <Icon name="chevron" size={13} />
-        <strong title={t(title)}>{t(title)}</strong>
-        {status}
-      </div>
-      {tabs}
+      {inlineTabs&&tabs}
+      {bindHeading?<div className="page-heading-slot" ref={bindHeading}>
+        <h1 className="heading-fallback">{t(title)}</h1>
+      </div>:<div className="header-identity" aria-label={t(scope)}>
+        {today?<><h1>{t('今天')}</h1><TodayDate/></>:<>
+        {portrait}
+        <strong title={title}>{role?title:t(title)}</strong>
+        {status}</>}
+      </div>}
+      {!bindHeading&&tabs}
       <div className="topbar-actions">{actions}</div>
       <WindowControls />
-    </header>
+    </header>{bindHeading&&!inlineTabs&&tabs}</>
   );
 }

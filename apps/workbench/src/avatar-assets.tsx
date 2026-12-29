@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 import { Button, PathInput, useUnsavedChanges, requestNavigation } from './ui.tsx';
-export default function AvatarAssets({ data, act, builtin, personaId, onSelect }: any) {
+export default function AvatarAssets({ data, act, builtin, personaId, onSelect,collapsible=false }: any) {
   const [libraries, setLibraries] = useState<any[]>([]);
   useEffect(() => {
     void rpc<any[]>('avatar.materials')
@@ -72,9 +72,8 @@ export default function AvatarAssets({ data, act, builtin, personaId, onSelect }
     active = selected === '' ? !configured : asset?.directory === configured;
   const details = asset ?? materialPreview,
     preview = asset?.preview ?? materialPreview?.preview;
-  return (
-    <>
-      <div className="avatar-material-preview">
+  const previewPanel=(
+      <div className="avatar-material-preview" style={collapsible?{height:Math.round(155*Math.min(1.6,Math.max(0.6,data.avatarConfig.scale??1)))}:undefined}>
         {preview ? (
           <img src={preview} alt={asset?.name ?? t('素材预览')} />
         ) : custom ? (
@@ -84,7 +83,8 @@ export default function AvatarAssets({ data, act, builtin, personaId, onSelect }
         ) : (
           builtin
         )}
-      </div>
+      </div>);
+  const controls=(<>
       <div className="material-format">
         <strong>{custom ? t(custom.label) : t('帧动画素材')}</strong>
         <code>{custom ? custom.format : 'frame-atlas-v1'}</code>
@@ -255,4 +255,5 @@ export default function AvatarAssets({ data, act, builtin, personaId, onSelect }
       {issue && <p className="warning">{issue}</p>}
     </>
   );
+  return <>{previewPanel}{collapsible?<details className="pet-materials"><summary>{t('形象与动画素材')}</summary>{controls}</details>:controls}</>;
 }

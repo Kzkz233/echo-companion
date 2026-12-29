@@ -1,15 +1,13 @@
 import { modelSources } from './task-model-details.tsx';
 import { AppTime } from './message-time.tsx';
 import { useEffect, useState } from 'react';
-import { failedTaskRuns, type FailedTaskRun, type TaskFailure } from '../../../packages/contracts/task-failure.ts';
+import { recovery, failedTaskRuns, type FailedTaskRun, type TaskFailure } from '../../../packages/contracts/task-failure.ts';
+import { useApp } from './workbench-context.ts';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 import { Button } from './ui.tsx';
 
 const stages = { execution:'任务执行', compaction:'上下文压缩', handoff:'主会话接棒', finalization:'整理收尾' };
-const causes = { protocol:'模型接口续接失败', network:'网络连接中断', timeout:'请求超时', auth:'服务拒绝访问', quota:'服务额度不足',
-  rate:'请求受限', upstream:'上游服务错误', limit:'模型长度限制', checkpoint:'检查点待完成', other:'查看错误详情' };
-
 export function FailurePanel({ failure }: { failure: TaskFailure }) {
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -17,15 +15,28 @@ export function FailurePanel({ failure }: { failure: TaskFailure }) {
     setPending(true); setFeedback('');
     try {
       const r = await rpc('connections.test', {id:failure.connectionId, generation:false});
-      setFeedback(r.ok && r.verified === 'upstream' ? t('已连通模型目录。推理结果可在续跑后核对。') : t('无法验证模型目录。'));
+      setFeedback(r.verified==='acp'? t(r.detail || (r.ok?'工作端已连接，未测试模型生成。':'工作端不可用')) :
+        r.ok && r.verified === 'upstream' ? t('已连通模型目录。推理结果可在续跑后核对。') : t(r.detail || (r.ok?'连接可用':'无法验证模型目录。')));
     } catch (e) { setFeedback((e as Error).message); }
     finally { setPending(false); }
   }
+  const [reason, next] = recovery[failure.category] ?? recovery.other;
+  const { openSettings,data } = useApp() ?? {};
+  const connection=data?.connections?.find((c:any)=>c.id===failure.connectionId);
+  const worker=connection?.deployment==='harness'||data?.inference?.adapters?.some((a:any)=>a.id===connection?.adapterId&&a.workerOnly);
+  const destination=worker?'workers':connection?.purposes?.length&&!connection.purposes.includes('generation')?'plugin-models':'resources';
+  const connectionIssue = ['network','timeout','upstream','auth','quota','rate','protocol'].includes(failure.category);
   return <div className="stack">
-    <strong>{t(stages[failure.stage])} · {t(causes[failure.category])}</strong>
+    <strong>{t(stages[failure.stage])} · {t(reason)}</strong>
+    <span>{t(next)}</span>
+    <details><summary>{t('错误详情')}</summary>
     {failure.model && <small>{[failure.model, failure.connectionName, failure.protocol, failure.modelSource && t(modelSources[failure.modelSource])].filter(Boolean).join(' · ')}</small>}
-    <details><summary>{t('错误详情')}</summary><p className="readable-pre">{failure.error}</p></details>
-    {failure.connectionId && <div><Button secondary disabled={pending} onClick={check}>{t('检查模型连接')}</Button></div>}
+    <p className="readable-pre">{failure.error}</p></details>
+    <div className="row wrap">
+      {connectionIssue && failure.connectionId && <Button secondary disabled={pending} onClick={check}>{t(worker?'启动一次并检查':'检查模型连接')}</Button>}
+      {openSettings && (worker || connectionIssue || failure.category==='reasoning' || failure.category==='limit') &&
+        <Button secondary onClick={()=>openSettings(destination)}>{t(worker?'打开工作端设置':'打开模型设置')}</Button>}
+    </div>
     {feedback && <p role="status">{feedback}</p>}
   </div>;
 }

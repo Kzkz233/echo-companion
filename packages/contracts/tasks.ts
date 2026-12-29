@@ -11,7 +11,7 @@ export function taskPresentation(task: {
   const ended =
     task.lifecycle === 'ended' ||
     (task.lifetime !== 'continuous' &&
-      (task.state === 'cancelled' ||
+      (task.state === 'cancelled' || task.state === 'failed' ||
         (task.state === 'completed' && task.acceptanceStatus === 'accepted')));
   const label =
     task.lifecycle === 'paused'
@@ -19,7 +19,7 @@ export function taskPresentation(task: {
       : ended
         ? task.state === 'cancelled'
           ? '已停止'
-          : '已完成'
+          : task.state === 'failed' ? '执行失败' : '已完成'
         : task.state === 'completed'
           ? task.acceptanceStatus === 'accepted'
             ? '等待触发'

@@ -48,7 +48,7 @@ export class ApiBackend implements Backend {
     const models = await this.listModels(profile);
     return { ok: true, kind: 'api', verified: 'upstream', modelCount: models.length, models };
   }
-  async checkGeneration(profile: Profile, signal: AbortSignal) {
+  async checkGeneration(profile: Profile, signal: AbortSignal, mode: 'chat'|'image'|'text' = 'chat') {
     const { model, streams, reasoning, onPayload } = await modelProtocol(profile);
     const apiKey = modelApiKey(profile, await this.secrets(profile.apiKeyRef));
     invariant(apiKey, 'missing_credential', '请先保存此连接的 API Key。');
@@ -97,7 +97,14 @@ export class ApiBackend implements Backend {
       note?: string; error?: string; image?: { ok: boolean; error?: string } } =
       { ok: false, verified: 'generation', toolCall: false, continued: false, textReceived: false };
     const diagnostic = (e: unknown) => e instanceof EchoError ? e.message : '推理测试未收到完整回复。请检查 API 协议、凭据和模型。';
-    try {
+    if(mode==='image') {
+      invariant(profile.vision,'vision_required','请先启用图片输入。');
+      result.ok = true;
+    } else if(mode==='text') {
+      const response=await run([{role:'user',timestamp:Date.now(),content:[{type:'text',text:'Respond with the word OK.'}]}]);
+      result.ok = result.textReceived = response.result.content.some(p=>p.type==='text' && !!p.text.trim());
+      if(!result.ok)result.error='测试没有收到正文。';
+    } else try {
       const first = await run(messages, [tool]);
       result.textReceived = first.textStreamed;
       const call = first.result.content.find(part => part.type === 'toolCall' && part.name === tool.name);
@@ -119,7 +126,7 @@ export class ApiBackend implements Backend {
       signal.throwIfAborted();
       result.error = diagnostic(error);
     }
-    if (profile.vision) {
+    if (profile.vision && mode!=='text') {
       try {
         const { makeVisionChallenge } = await import('./vision-probe.ts');
         const challenge = await makeVisionChallenge();

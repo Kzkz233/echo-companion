@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
+import { listenBrowserHttp } from '../packages/kernel/http-listener.ts';
 import { networkSettings, type NetworkSettings } from '../packages/contracts/network-settings.ts';
 import { createModelNetwork, windowsModelFetch } from '../packages/backends/model-network.ts';
 
@@ -54,8 +55,7 @@ test('model traffic reaches a mock upstream only through the system-selected HTT
   });
   const proxy = createServer();
   let tunnels = 0;
-  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
-  const port = (upstream.address() as {port:number}).port;
+  const port = await listenBrowserHttp(upstream);
   proxy.on('connect', (req, socket, head) => {
     assert.equal(req.url, 'model-fixture.invalid:80');
     tunnels++;
@@ -67,7 +67,7 @@ test('model traffic reaches a mock upstream only through the system-selected HTT
     socket.on('close', () => remote.destroy());
     remote.on('error', () => socket.destroy());
   });
-  await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  await listenBrowserHttp(proxy);
   t.after(() => { proxy.close(); upstream.closeAllConnections(); upstream.close(); });
   const fetcher = windowsModelFetch(async () => 'http://127.0.0.1:' + (proxy.address() as {port:number}).port);
   const response = await fetcher('http://model-fixture.invalid/v1/responses', {

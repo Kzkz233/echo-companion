@@ -99,6 +99,38 @@ test('account sync discovers the sent folder and isolates UID checkpoints by fol
   assert.equal(app.store.documents('mail').length, 2);
   assert.equal((await app.registry.call('mail.sync', { accountId: 'sample' }, ui)).count, 0);
 });
+test('direct UI mail previews create no requests, bind exact revision and never resend an unknown result',async t=>{
+ const app=await setup(t);
+ await app.plugins.enable('mail-actions');
+ app.store.put('mail-accounts','sample',{id:'sample',from:'sender@example.invalid',mailbox:'INBOX',
+  user:'fixture',passwordRef:'unused',imap:{host:'127.0.0.1',port:1},smtp:{host:'127.0.0.1',port:1}});
+ const draft=app.mail.draft({accountId:'sample',to:['reader@example.invalid'],subject:'Fixture',text:'Sample'});
+ const action={draftId:draft.id};
+ const submit=(requestId:string,confirmation?:string)=>app.registry.call('mail-actions.direct',{action,requestId,confirmation},ui);
+ let attempts=0;
+ app.mail.send=async()=>{attempts++;return {state:'unknown' as const,messageId:'test'}};
+ const cancelled=await submit('cancelled');
+ assert.equal(cancelled.state,'preview');
+ assert.equal(app.store.documents('approvals').length,0);
+ await assert.rejects(app.registry.call('mail-actions.direct',{action,requestId:'forbidden',confirmation:cancelled.revision},internal),/仅允许用户/);
+ app.mail.draft(draft);
+ await assert.rejects(submit('cancelled',cancelled.revision),/已变化/);
+ assert.equal(attempts,0);
+ const next=await submit('checked');
+ const done=await Promise.all([submit('checked',next.revision),submit('checked',next.revision)]);
+ assert(done.some(r=>r.state==='unknown'));
+ assert.equal((await submit('checked',next.revision)).state,'unknown');
+ assert.equal(attempts,1);
+   assert.equal(app.store.documents('approvals').length,1);
+  const other=app.mail.draft({accountId:'sample',to:['reader@example.invalid'],subject:'Second',text:'Fixture'});
+  const propose=(requestId:string)=>app.registry.call('mail-actions.propose',{draftId:other.id,requestId},internal);
+  const initial=await propose('a');
+  await app.registry.call('approvals.decide',{id:initial.id,revision:initial.revision,confirmed:true,decision:'reject'},ui);
+  assert.equal((await propose('a')).state,'rejected');
+  assert.equal((await propose('b')).state,'pending');
+  assert.equal(attempts,1);
+});
+
 test('mail discovers special folders and executes a frozen batch once, fencing unknown results', async (t) => {
   const app = await setup(t);
   await app.plugins.enable('mail-actions');

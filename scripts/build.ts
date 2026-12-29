@@ -15,6 +15,7 @@ await build({
   entryPoints: {
     server: 'apps/server/main.ts',
     cli: 'apps/cli/main.ts',
+    'work-tools': 'apps/cli/work-tools.ts',
     'embedding-worker': 'plugins/local-models/embedding-worker.ts',
     'vad-worker': 'plugins/asr/vad-worker.ts',
     'process-guardian': 'packages/kernel/process-guardian.ts',

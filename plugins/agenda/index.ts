@@ -2,7 +2,7 @@ import { contributeAutomation } from '../../packages/kernel/automation.ts';
 import { contributeSignal } from '../../packages/kernel/trigger-actions.ts';
 import { decideOccurrence, missedFields, missedPolicy, recordOccurrence, shiftDay } from '../../packages/kernel/schedule-policy.ts';
 import { outputTargets } from '../../packages/contracts/delivery.ts';
-import { characterEnabled, characterFeature } from '../../packages/kernel/characters.ts';
+import { taskOwnerActive, characterFeature } from '../../packages/kernel/characters.ts';
 import manifest from './echo-plugin.json' with { type: 'json' };
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -301,8 +301,7 @@ export class Agenda {
       (fallback && (fallback.personaId === item.personaId || item.personaId === 'companion') ? cfg.conversationId : '');
     const personaId = this.store.conversation(conversationId)?.personaId ?? item.personaId;
     const settings = this.reminderSettings(personaId);
-    const defaults = settings.outputTargets ?? (conversationId && (item.conversationId || cfg.conversationId === conversationId)
-      ? ['notifications.inbox', 'avatar.bubble'] : ['notifications.inbox']);
+    const defaults = settings.outputTargets ?? (conversationId ? ['core.chat'] : ['notifications.inbox']);
     return { conversationId, personaId, settings, defaults };
   }
   private schedule(item: AgendaItem) {
@@ -352,7 +351,7 @@ export class Agenda {
       if (!s || s.at > now || this.reminded(s)) continue;
       const settings = s.settings;
       const decision = decideOccurrence(s.at, s.at, now, settings.missedPolicy, s.expires);
-      const active = settings.enabled && characterEnabled(this.store, s.personaId, 'agenda');
+      const active = settings.enabled && taskOwnerActive(this.store, s.personaId);
       const notice = {
         id: s.id,
         itemId: item.id,
@@ -436,7 +435,7 @@ export class Agenda {
           describe: () => ({ scope: 'character', instanceKey: 'personaId', defaults: { enabled: true, missedPolicy: 'valid' },
             fields: [...missedFields(false), {key:'outputTargets',label:'提醒渠道',kind:'outputs',outputSource:'agenda'}] }),
           items: () => this.store.documents<{id:string;features:string[];mainConversationId:string}>('characters')
-            .filter(role => role.features.includes('agenda')).map(role => {
+            .filter(role=>role.features.includes('agenda') || !!this.store.document('agenda-reminder-settings',role.id)).map(role => {
               const config = this.reminderSettings(role.id);
               return { id:role.id, personaId:role.id, name:config.name, enabled:config.enabled,
                 state:config.enabled ? 'waiting' : 'paused',
@@ -483,11 +482,17 @@ export class Agenda {
           this.ctx = undefined;
           this.cancel?.();
         });
+        ctx.capabilities.provide('core.ui.overview@1','agenda.today','今天的安排',()=>{
+          const tz=this.config().timezone,today=localDay(new Date(),tz);
+          return this.items().filter(i=>{const d=agendaDayRange(i,tz);return d&&d[0]<=today&&d[1]>=today&&!['done','completed','cancelled'].includes(i.state)})
+            .sort((a,b)=>(a.start??'').localeCompare(b.start??'')).slice(0,6)
+            .map(i=>({title:i.title.slice(0,500),time:i.start}));
+        });
         const op = operations(ctx, 'agenda');
         op('reminderDefaults', '读取此日程所属伙伴的提醒渠道', z.object({ personaId:id, conversationId:id.optional() }),
           'agenda.read', v => {
-            const {personaId, conversationId, defaults} = this.reminderContext(v);
-            return { personaId, conversationId, outputTargets: defaults };
+            const {personaId, conversationId, defaults,settings} = this.reminderContext(v);
+            return { personaId, conversationId, outputTargets: defaults,active:settings.enabled && taskOwnerActive(this.store,personaId) };
           }, false);
         op(
           'import',

@@ -1,4 +1,4 @@
-<!-- 将本文件复制为版本号.md，替换正文并删除提示。标题在 GitHub 设置为 Echo Agent <版本>。只保留本版适用的章节。 -->
+<!-- 将本文件复制为版本号.md，替换正文并删除提示。标题在 GitHub 设置为 Echo Companion <版本>。只保留本版适用的章节。 -->
 
 用一至两句话概括本次发布的主要变化。
 
@@ -25,4 +25,4 @@
 
 <!-- 发布时为上表文件名补齐该标签下的实际下载链接。 -->
 
-[更新与恢复](https://github.com/Kzkz233/echo-agent/blob/main/docs/UPDATES.md)
+[更新与恢复](https://github.com/Kzkz233/echo-companion/blob/main/docs/UPDATES.md)

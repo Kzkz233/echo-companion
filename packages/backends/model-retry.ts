@@ -5,7 +5,8 @@ import { isRetryableAssistantError, retryDelayMs } from '@earendil-works/pi-ai/u
 import { reasoningReplayRejected } from './responses-replay.ts';
 import type { GenerateRequest } from '../contracts/index.ts';
 
-export const maxModelRetries = 5;
+import { DEFAULT_RETRY_POLICY } from '@earendil-works/pi-durable';
+export const maxModelRetries = DEFAULT_RETRY_POLICY.maxRetries;
 const transientStatus = new Set([408, 429, 500, 502, 503, 504, 520, 522, 524, 529]);
 
 /** One budget per inference step, including failures reported inside a successful HTTP stream. */
@@ -33,7 +34,16 @@ export class ModelStepRetry {
     }
   }
 
-  async again(message: string) {
+  get retryHint() {
+    return this.status && transientStatus.has(this.status) ? 'HTTP '+this.status+' server_busy' :
+      this.transport ? 'connection error' : undefined;
+  }
+
+  get retryAfterMs() { return this.minimumDelay; }
+
+  // Runtime and plain API requests share transport exclusions. The agent's
+  // scheduler, not this adapter, owns retry timing and attempt persistence.
+  eligible(message: string) {
     if (this.budget.used >= maxModelRetries || this.signal.aborted || this.minimumDelay > 30000) return false;
     if (this.status && this.status >= 400 && !transientStatus.has(this.status)) return false;
     if (reasoningReplayRejected(message)) return false;
@@ -42,8 +52,13 @@ export class ModelStepRetry {
     // The upstream classifier only inspects these two fields. Preserve its billing/limit exclusions.
     const hint = this.status && transientStatus.has(this.status) ? ' server_busy' : '';
     if (!isRetryableAssistantError({ stopReason: 'error', errorMessage: detail + hint } as AssistantMessage)) return false;
+    return true;
+  }
+
+  async again(message:string) {
+    if (!this.eligible(message)) return false;
     const attempt = ++this.budget.used;
-    const delay = Math.max(this.minimumDelay, retryDelayMs({ baseDelayMs: 800 }, attempt) + Math.floor(Math.random() * 200));
+    const delay = Math.max(this.minimumDelay, retryDelayMs(DEFAULT_RETRY_POLICY, attempt));
     this.onItem?.({ id: `model-retry-${this.step}-${attempt}`, kind: 'status', state: 'completed',
       title: '模型连接重试', text: `第 ${attempt}/${maxModelRetries} 次重试，等待 ${(delay / 1000).toFixed(1)} 秒。` });
     await sleep(delay, undefined, { signal: this.signal });

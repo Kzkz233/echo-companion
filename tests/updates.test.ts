@@ -130,6 +130,17 @@ test('archive extraction rejects traversal and duplicate Windows destinations wi
     false,
   );
 });
+test('Windows updates extract valid dependencies beyond MAX_PATH', async (t) => {
+  const root = await temporary(t);
+  const archive = join(root, 'long.echo-update');
+  const candidate = join(root, randomUUID(), 'candidate');
+  const file = 'app/runtime/node_modules/' + 'nested-package/node_modules/'.repeat(8) + 'api/index.mjs';
+  assert.ok(join(candidate, file).length > 260);
+  assert.ok(updatePath.safeParse(file.slice(4)).success);
+  await writeFile(archive, zipSync({ [file]: strToU8('export default 42') }));
+  await extractArchive(archive, candidate, join(import.meta.dirname, '../resources/update-archive.ps1'));
+  assert.equal(await readFile(join(candidate, file), 'utf8'), 'export default 42');
+});
 async function transactionFixture(t: Parameters<typeof temporary>[0]) {
   const root = await temporary(t),
     appRoot = join(root, 'App'),
@@ -261,7 +272,7 @@ test('update handoff blocks new operations and router requests until a failed ha
     owner: 'fixture',
     description: 'fixture',
     permission: 'fixture.write',
-    mcp: false,
+    agentTool: false,
     input: (await import('zod')).z.object({}),
     output: (await import('zod')).z.any(),
     run: () => 'ok',

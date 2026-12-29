@@ -29,8 +29,8 @@ try {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('http://127.0.0.1:' + http.port + '/?window=settings&page=general#token=' + http.token);
-  const openProxy = () => page.locator('summary').filter({ hasText: /^网络代理/ }).click();
+  await page.goto('http://127.0.0.1:' + http.port + '/?window=settings&page=advanced#token=' + http.token);
+  const openProxy = () => page.getByRole('tab',{ name:'网络代理' }).click();
   await openProxy();
   const mode = page.getByRole('combobox', {name:'模型连接方式', exact:true});
   await expect(mode).toBeEnabled();

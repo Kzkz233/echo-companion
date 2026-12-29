@@ -5,8 +5,8 @@ import { workerModelChoice } from '../../../packages/contracts/task-model.ts';
 import { ModelChoice } from './model-choice.tsx';
 import { ReasoningSelect } from './reasoning-select.tsx';
 
-export function WorkContextSettings({ personaId, profileId, features, value = {}, onChange }: {
-  personaId?: string; profileId?: string; features?: string[]; value?: any; onChange: (value: any) => void;
+export function WorkContextSettings({ compactOnly = false,personaId, profileId, features, value = {}, onChange }: {
+  compactOnly?:boolean;personaId?: string; profileId?: string; features?: string[]; value?: any; onChange: (value: any) => void;
 }) {
   const [catalog, setCatalog] = useState<any>({ options: [], compaction: { triggerTokens: 256000, keepRecentPercent: 8 } });
   const [issue, setIssue] = useState('');
@@ -28,7 +28,7 @@ export function WorkContextSettings({ personaId, profileId, features, value = {}
   const hostManaged = selectedModel?.sessionCapabilities?.contextManagement === 'host' || selectedModel?.workerOnly;
   const outputSupported = !hostManaged || selectedModel?.sessionCapabilities?.outputLimit === true;
   return <details className="setup-capability">
-    <summary>{t('上下文设置')}</summary>
+    <summary>{t('子任务上下文')}</summary>
     {issue && <p className="warning">{issue}</p>}
     {hostManaged ? <p className="muted">{t('此执行器使用宿主的上下文压缩设置。')}</p> : <label className="field"><span>{t('上下文配置')}</span>
       <select value={value.compaction ? 'custom' : 'inherit'} onChange={event => onChange({ ...value,
@@ -46,12 +46,12 @@ export function WorkContextSettings({ personaId, profileId, features, value = {}
           onChange={event => onChange({ ...value, compaction: { ...value.compaction, keepRecentPercent: Number(event.target.value) } })} />
       </label>
     </div>}
-    {outputSupported && <label className="field"><span>{t('单次模型输出上限（tokens）')}</span>
+    {!compactOnly&&outputSupported && <label className="field"><span>{t('单次模型输出上限（tokens）')}</span>
       <input type="number" min={64} value={value.maxOutputTokens ?? ''}
         placeholder={t('沿用模型配置')} onChange={event => onChange({ ...value,
           maxOutputTokens: event.target.value ? Number(event.target.value) : undefined })} />
     </label>}
-    <fieldset className="automation-options"><legend>{t('上下文注入')}</legend>
+    {!compactOnly&&<fieldset className="automation-options"><legend>{t('上下文注入')}</legend>
       {catalog.options.filter((item: any) => !item.required).map((item: any) => <label className="inline-toggle" key={item.id}>
         <input type="checkbox" disabled={item.required} checked={item.required || selected.includes(item.id)}
           onChange={event => onChange({ ...value, contextBlocks: event.target.checked
@@ -60,7 +60,7 @@ export function WorkContextSettings({ personaId, profileId, features, value = {}
       </label>)}
       {value.contextBlocks && <button type="button" className="text-button"
         onClick={() => onChange({ ...value, contextBlocks: undefined })}>{t('恢复默认')}</button>}
-    </fieldset>
+    </fieldset>}
   </details>;
 }
 
@@ -70,30 +70,31 @@ export function WorkExecutionSettings({ personaId, initialPolicy, mainProfileId,
   const [policy, setPolicy] = useState<any>();
   const [issue, setIssue] = useState('');
   const [models, setModels] = useState<any>();
-  const [toolLabels, setToolLabels] = useState<Record<string, string>>({});
   useEffect(() => {
     let alive = true;
     if (personaId) void Promise.all([initialPolicy ? Promise.resolve({ configurations: { delegation: initialPolicy } }) :
       rpc<any>('persona.character.read', { id: personaId }),
-      rpc<any>('inference.options'), rpc<any>('work.contextOptions', { personaId, features })])
-      .then(([result, models, context]) => { if (alive) {
-        setPolicy(result.configurations.delegation); setModels(models); setToolLabels(context.toolLabels); setIssue('');
+      rpc<any>('inference.options')])
+      .then(([result, models]) => { if (alive) {
+        setPolicy(result.configurations.delegation); setModels(models); setIssue('');
       } })
       .catch(error => { if (alive) setIssue(error.message); });
     return () => { alive = false; };
   }, [personaId, JSON.stringify(initialPolicy), JSON.stringify(features)]);
   const main = mainProfileId || models?.defaults?.[personaId ?? '']?.main;
   const executionModel = workerModelChoice(value.profileId, main, policy).profileId;
-  return <details className="setup-capability">
-    <summary>{t('执行设置')}</summary>
-    {issue && <p className="warning">{issue}</p>}
-    <ModelChoice executor label="子任务执行器" personaId={personaId} value={value.profileId ?? ''}
+  const sandboxed=!!models?.profiles?.find((p:any)=>p.id===executionModel)?.executor?.capabilities?.nativeSandbox;
+  return <>
+    <ModelChoice executor label="执行方式" personaId={personaId} value={value.profileId ?? ''}
       disabled={policy?.selectionMode === 'fixed'}
       inheritLabel={policy?.selectionMode === 'fixed' && policy.fixedProfileId ? '伙伴委派设置' : '使用主会话模型'}
       inheritValue={workerModelChoice(undefined, main, policy).profileId}
       data={models && { profiles: models.profiles.filter((model: any) => model.id === main ||
         policy?.allowedProfileIds?.includes(model.id)), inference: models }}
       onChange={profileId => onChange({ ...value, profileId: profileId || undefined })} />
+    <details className="setup-capability">
+    <summary>{t('执行设置')}</summary>
+    {issue && <p className="warning">{issue}</p>}
     <ReasoningSelect value={value.reasoning ?? 'inherit'} personaId={personaId} profileId={executionModel}
       onChange={reasoning => onChange({ ...value, reasoning })} />
     <label className="field"><span>{t('工作目录')}</span>
@@ -114,8 +115,8 @@ export function WorkExecutionSettings({ personaId, initialPolicy, mainProfileId,
     <details><summary>{t('高级执行设置')}</summary>
       {policy?.allowFullAccess && <label className="inline-toggle"><input type="checkbox" checked={value.fullAccess ?? false}
         onChange={event => onChange({ ...value, fullAccess: event.target.checked })} />{t('本机完全访问')}</label>}
-      {policy?.terminal && <label className="inline-toggle"><input type="checkbox" checked={value.terminal ?? false}
-        disabled={!(value.write || value.fullAccess) || policy.approvals !== 'ask'}
+      {policy?.terminal && <label className="inline-toggle"><input type="checkbox" checked={policy.approvals==='ask'&&(value.terminal??sandboxed)}
+        disabled={!(sandboxed||value.write || value.fullAccess) || policy.approvals !== 'ask'}
         onChange={event => onChange({ ...value, terminal: event.target.checked })} />{t('允许终端命令')}</label>}
       {(policy?.workspaces ?? []).map((root: any) => <label className="field" key={root.path}><span>{root.path}</span>
         <select value={(value.workspaces ?? []).find((item: any) => item.path === root.path)?.write ? 'write' :
@@ -127,15 +128,7 @@ export function WorkExecutionSettings({ personaId, initialPolicy, mainProfileId,
         </select>
       </label>)}
     </details>
-    <fieldset className="automation-options"><legend>{t('应用工具')}</legend>
-      {(policy?.toolPermissions ?? []).map((permission: string) => <label className="inline-toggle" key={permission}>
-        <input type="checkbox" checked={(value.toolPermissions ?? policy.toolPermissions.filter((id: string) => id.endsWith('.read'))).includes(permission)}
-          onChange={event => {
-            const tools = value.toolPermissions ?? policy.toolPermissions.filter((id: string) => id.endsWith('.read'));
-            onChange({ ...value, toolPermissions: event.target.checked ? [...new Set([...tools, permission])] : tools.filter((id: string) => id !== permission) });
-          }} />{t(toolLabels[permission] ?? permission.split('.')[0])} · {t(permission.endsWith('.read') ? '读取' : permission.endsWith('.write') ? '修改' : '调用')}
-      </label>)}
-    </fieldset>
+
     <WorkContextSettings personaId={personaId} profileId={executionModel} features={features} value={value} onChange={onChange} />
-  </details>;
+  </details></>;
 }

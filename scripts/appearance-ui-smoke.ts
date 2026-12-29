@@ -147,11 +147,12 @@ extensionManifest.pages.find((page: any) => page.id === 'workbenchdemo.dashboard
 await writeFile(join(extension, 'echo-plugin.json'), JSON.stringify(extensionManifest));
 const http = await serve(app, { webRoot: join(project, 'dist/web') });
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
-const page = await browser.newPage({
+const context = await browser.newContext({
   viewport: { width: 1440, height: 1000 },
   deviceScaleFactor: 2,
   colorScheme: 'light',
 });
+const page = await context.newPage();
 page.setDefaultTimeout(15000);
 const errors: string[] = [];
 page.on('pageerror', (error) => errors.push(error.message));
@@ -160,12 +161,16 @@ const open = async (query: string) => {
   await page.goto(base + '/?' + query + '#token=' + http.token);
   await page.locator('.workbench').waitFor();
 };
-const appearance = async () => {
-  await page.getByRole('button', { name: '外观与语言', exact: true }).click();
-  await page.locator('.appearance-dialog[open]').waitFor();
+let settings!:typeof page;
+const appearance=async()=>{
+  settings=await page.context().newPage();
+  await settings.goto(base+'/?window=settings&page=appearance#token='+http.token);
+  await settings.locator('.appearance-settings').waitFor();
 };
-const closeAppearance = () =>
-  page.locator('.appearance-dialog').getByRole('button', { name: '完成', exact: true }).click();
+const closeAppearance=async()=>{
+  await settings.waitForTimeout(550);
+  await settings.close();
+};
 const reports: object[] = [];
 try {
   for (const theme of ['light', 'dark'] as const) {
@@ -249,7 +254,7 @@ try {
   });
   const beforeCount = await frame.locator('#count').textContent();
   await appearance();
-  const modal = page.locator('.appearance-dialog');
+  const modal = settings.locator('.appearance-settings');
   await modal.getByRole('button', { name: '浅色', exact: true }).click();
   await frame.locator('html[data-echo-theme=light]').waitFor();
   await modal.getByRole('button', { name: '深色', exact: true }).click();
@@ -301,11 +306,11 @@ try {
   // Let this debounced UI save finish before later replacing fixture defaults
   // through the registry. Otherwise the pending 17 px edit can win that race.
   await Promise.all([
-    page.waitForResponse(response =>
+    settings.waitForResponse(response =>
       response.request().method() === 'POST' &&
       response.request().postDataJSON()?.method === 'preferences.save' &&
       response.request().postDataJSON()?.params?.theme === 'system'),
-    page.locator('.appearance-dialog')
+    settings.locator('.appearance-settings')
       .getByRole('button', { name: '跟随系统', exact: true }).click(),
   ]);
   await closeAppearance();
@@ -430,7 +435,7 @@ try {
     tabs: { x: number; y: number; width: number; height: number }[];
     contentTop: number;
   }[] = [];
-  for (const label of ['聊天', '后台工作会话', '伙伴资料', '任务', '聊天']) {
+  for (const label of ['聊天', '任务', '聊天']) {
     const tab = page.locator('.role-topbar').getByRole('tab', { name: label, exact: true });
     await tab.click();
     await page.waitForFunction(
@@ -478,10 +483,8 @@ try {
     JSON.stringify(markerLayout),
   );
   // Busy status is another fixed parent slot, independent of child content.
-  await page
-    .locator('.role-topbar')
-    .getByRole('tab', { name: '后台工作会话', exact: true })
-    .click();
+  await page.locator('#role-automation').click();
+  await page.getByRole('button',{name:'后台工作会话',exact:true}).click();
   await page.route('**/rpc', async (route) => {
     if (
       route.request().method() === 'POST' &&
@@ -490,17 +493,23 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 500));
     await route.continue();
   });
+  const exportStarted=page.waitForRequest(r=>r.method()==='POST'&&r.postDataJSON()?.method==='persona.package.export');
+  const bell=page.locator('.header-status-slot').getByRole('button',{name:'通知中心'});
+  const prior=await bell.boundingBox();
   await page.getByRole('button', { name: '导出伙伴包', exact: true }).click();
-  await page.locator('.header-status-slot [role=status]').waitFor();
+  await exportStarted;
+  assert.deepEqual(await bell.boundingBox(),prior);
+  assert.equal(await bell.locator('.spinner').count(),0);
   const busyTabs = await page
     .locator('.role-topbar [role=tab]')
     .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().x));
   assert(busyTabs.every((x, i) => Math.abs(x - roleFrames[0].tabs[i].x) < 1));
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
   await page.unroute('**/rpc');
+  await page.getByRole('button',{name:'返回聊天'}).click();
   // Editors return to their owning page and task category.
   await page.locator('.role-topbar').getByRole('tab', { name: '任务', exact: true }).click();
-  await page.locator('.task-workspace').getByRole('tab', { name: '自动化', exact: true }).click();
+  await page.locator('.task-workspace').getByRole('tab', { name: '任务安排', exact: true }).click();
   await page.locator('.role-topbar').getByRole('button', { name: '配置伙伴', exact: true }).click();
   await page.locator('.character-wizard input:visible').first().waitFor();
   await page
@@ -510,7 +519,7 @@ try {
   await page.waitForFunction(
     () =>
       document.querySelector('.task-workspace [role=tab][aria-selected=true]')?.textContent ===
-      '自动化',
+      '任务安排',
   );
   // The same task ID has distinct, explicit role and application entry contexts.
   await open('persona=design-demo&page=automation');
@@ -541,7 +550,7 @@ try {
         .locator('.page-content')
         .getByLabel('界面字号', { exact: true })
         .selectOption('15');
-      await page.locator('.sidebar').getByRole('button', { name: '模型服务', exact: true }).click();
+      await page.locator('.sidebar').getByRole('button', { name: '运行维护', exact: true }).click();
     })(),
   ]);
   assert.equal(app.store.get<any>('preferences', {}).uiFontSize, 15);

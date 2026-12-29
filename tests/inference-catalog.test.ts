@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { setup, until } from './helpers.ts';
 import { inferenceTasks, adapterSchema, taskSchema } from '../packages/contracts/inference.ts';
 import type { ModelInput } from '../packages/contracts/index.ts';
-import { CodexBackend } from '../packages/backends/codex.ts';
+import { CodexAccount } from '../packages/backends/codex-account.ts';
 const ui = { kind: 'ui' as const, permissions: new Set(['*']) };
 
 test('inference task contributors must declare application or character route scope', () => {
@@ -43,7 +43,7 @@ test('connection checks use a configured model and its reasoning instead of an e
     name: 'Fixture',
     adapterId: 'worker-dsh.provider',
     deployment: 'harness',
-    config: { provider: 'deepseek-official' },
+    config: { provider: 'deepseek-official', command:process.execPath },
   });
   await app.router.inference.saveModel({
     id: 'configured-check',
@@ -52,6 +52,8 @@ test('connection checks use a configured model and its reasoning instead of an e
     model: 'deepseek-flash',
     reasoning: 'xhigh',
   });
+  const launch=await app.workerLaunches.saved('official-check');
+  await app.registry.call('workers.launchTrust',{id:'official-check',trust:false,revision:launch.revision},ui);
   await app.registry.call('connections.test', { id: 'official-check' }, ui);
   assert.equal(received.model, 'deepseek-flash');
   assert.equal(received.reasoning, 'xhigh');
@@ -529,10 +531,11 @@ test('two Codex model profiles share one connection login and native client with
       connectionId: 'shared-login',
       model: 'synthetic',
     });
-  const backend = new CodexBackend(app.runtime, app.store);
-  app.router.backends.set('codex', backend);
-  await backend.authenticate(app.router.profile('model-one'), 'status');
-  await backend.authenticate(app.router.profile('model-two'), 'status');
+  const backend = new CodexAccount(app.runtime);
+  try {
+    await backend.authenticate(app.router.profile('model-one'), 'status');
+    await backend.authenticate(app.router.profile('model-two'), 'status');
+  } finally { await backend.close(); }
   const events = (await readFile(log, 'utf8'))
     .trim()
     .split('\n')

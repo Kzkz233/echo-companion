@@ -359,7 +359,7 @@ export class Groups {
             output: z.unknown(),
             owner: 'groups',
             permission: write ? 'groups.write' : 'groups.read',
-            mcp: false,
+            agentTool: false,
             run: (v) => run(v),
           });
         op('list', '读取群聊', z.object({}), () => this.list());

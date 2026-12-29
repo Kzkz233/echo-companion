@@ -225,7 +225,7 @@ export class Lifecycle {
         name: 'system.lifecycle.' + name,
         owner: 'core',
         description: 'Echo 安全生命周期管理',
-        mcp: false,
+        agentTool: false,
         permission: write ? 'system.write' : 'system.read',
         input,
         output: z.unknown(),

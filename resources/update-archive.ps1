@@ -28,7 +28,10 @@ try {
   if ($drive.AvailableFreeSpace -lt ($total + 134217728)) { throw 'Insufficient disk space' }
   [IO.Directory]::CreateDirectory($root) | Out-Null
   foreach ($entry in $zip.Entries) {
-    $target = [IO.Path]::Combine($root, $entry.FullName)
+    # Windows PowerShell 5.1 can validate long paths but fail to open them.
+    # Use extended paths only after the complete archive passed validation.
+    $target = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $entry.FullName))
+    if ($target.Length -ge 248 -and $target -match '^[A-Za-z]:\\') { $target = '\\?\' + $target }
     if ($entry.FullName.EndsWith('/')) { [IO.Directory]::CreateDirectory($target) | Out-Null; continue }
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $false)

@@ -49,12 +49,13 @@ page.on('pageerror', error => errors.push(error.message));
 try {
   await page.goto(`http://127.0.0.1:${http.port}/?persona=fixture#token=${http.token}`);
   await page.getByRole('button', { name: '配置伙伴', exact: true }).click();
+  await page.getByRole('button',{name:'全部伙伴设置',exact:true}).click();
   await page.getByRole('button', { name: '模型与权限', exact: true }).click();
-  await page.getByText('上下文设置', { exact: true }).click();
+  await page.getByText('子任务上下文', { exact: true }).click();
   await page.getByRole('checkbox', { name: '伙伴人设', exact: true }).waitFor();
-  assert(await page.getByRole('checkbox', { name: '伙伴人设', exact: true }).isChecked());
-  assert(await page.getByRole('checkbox', { name: '核心记忆', exact: true }).isChecked());
-  assert(!await page.getByRole('checkbox', { name: '记忆召回', exact: true }).isChecked());
+  for (const label of ['伙伴人设', '核心记忆', '记忆召回']) {
+    assert(!await page.getByRole('checkbox', { name: label, exact: true }).isChecked());
+  }
   await page.locator('.role-editor-nav').getByRole('button', { name: '自动化任务', exact: true }).click();
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   await page.locator('.task-type-picker').waitFor();
@@ -62,9 +63,11 @@ try {
   assert(taskTypes.includes('记忆整理'));
   assert(!taskTypes.includes('邮件同步'));
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  await page.locator('.task-tabs button').filter({ hasText: 'Fixture scheduled work' }).click();
+  await page.locator('.task-choice>summary').filter({hasText:'汇报方式'}).click();
   await page.getByText('执行设置', { exact: true }).click();
-  await page.getByRole('combobox', { name: '子任务执行器', exact: true }).waitFor();
-  await page.getByText('上下文设置', { exact: true }).click();
+  await page.getByRole('combobox', { name: '执行方式', exact: true }).waitFor();
+  await page.getByText('子任务上下文', { exact: true }).click();
   await page.getByLabel('单次模型输出上限（tokens）', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('单次模型输出上限（tokens）', { exact: true }).inputValue(), '');
   const report = page.getByRole('checkbox', { name: '结果汇报', exact: true });
@@ -80,14 +83,19 @@ try {
     await dialog.getByRole('button', { name: /放弃|不保存|离开/ }).click();
   }
   await page.getByRole('tab', { name: '任务', exact: true }).click();
-  await page.getByRole('button', { name: /Fixture scheduled work.*持续任务/ }).click();
-  await page.getByText('执行设置由来源任务管理。', { exact: true }).waitFor();
+  await page.getByRole('tab',{name:'任务安排'}).click();
+  const task=page.locator('.board-row').filter({hasText:'Fixture scheduled work'});
+  await task.waitFor();
+  assert.equal(await task.count(),1);
+  await task.click();
+  await page.locator('.thread-switch').getByRole('button',{name:/工作会话/}).click();
   await page.getByText('SYNTHETIC_WORK_RESULT', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '来源自动化任务', exact: true }).count(), 1);
+  await page.getByRole('button',{name:'运行情况',exact:true}).click();
+  await page.getByRole('button',{name:'返回任务列表',exact:true}).click();
   const worker = app.router.workSessions.list('fixture')[0];
   await assert.rejects(app.registry.call('conversations.update', { id: worker.conversationId,
     title: 'Attempted config edit', reasoning: 'low' }, internal), /来源自动化任务/);
-  await page.getByRole('tab', { name: '自动化', exact: true }).click();
+
   await page.getByRole('button', { name: /Fixture memory review/ }).click();
   await page.getByText('候选记忆', { exact: true }).click();
   await page.getByText('Fixture candidate 0', { exact: true }).waitFor();
@@ -100,7 +108,7 @@ try {
   await page.screenshot({ path: join(project, 'test-results/work-sessions-ui.png') });
   assert.deepEqual(errors, []);
   assert.equal(app.store.conversation(role.mainConversationId)?.kind, 'main');
-  console.log('Work-session UI passed: registered context, source-owned work, paged Review candidates and complete narrative reads.');
+  console.log('Work-session UI passed: registered context, unified task list, source-owned work, paged Review candidates and complete narrative reads.');
 } catch (error) {
   console.log((await page.locator('body').innerText()).slice(-2500));
   throw error;

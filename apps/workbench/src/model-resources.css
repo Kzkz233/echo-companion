@@ -1,0 +1,231 @@
+.model-choice {
+  min-width: 0;
+  gap: 6px;
+  align-content: start;
+}
+.model-choice-row {
+  display: flex;
+  gap: 6px;
+  align-items: end;
+  min-width: 0;
+}
+.model-choice-row .field {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
+.model-choice-row select {
+  text-overflow: ellipsis;
+  width: 100%;
+  min-width: 0;
+}
+.model-choice .model-options {
+  flex: 0 0 34px;
+  height: 34px;
+  align-self: end;
+  color: var(--muted);
+}
+.model-choice .model-options:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.model-choice small {
+  overflow-wrap: anywhere;
+}
+.model-choice .text-button {
+  justify-self: start;
+}
+.model-choice small .text-button {
+  margin-inline-start: 10px;
+}
+.model-dialog {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+  background: var(--panel);
+  padding: 0;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(88dvh, 840px);
+  box-shadow: 0 16px 72px #0002;
+  overscroll-behavior: contain;
+}
+.model-dialog::backdrop {
+  background: rgb(15 22 35 / 30%);
+}
+.model-dialog > .row:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 20px;
+}
+.model-dialog h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.model-dialog-content {
+  padding: 20px;
+  min-width: 0;
+}
+.model-dialog:has(.inference-editor) {
+  width: min(710px, calc(100vw - 32px));
+}
+.model-dialog .inference-workspace {
+  display: block;
+  min-height: 0;
+}
+.model-dialog .inference-editor {
+  padding: 0;
+  border: 0;
+}
+.model-dialog .inference-editor > h2,
+.model-dialog .model-connect > legend {
+  display: none;
+}
+.model-info,
+.model-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+.model-connect > legend {
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.model-info p,
+.model-info ul {
+  margin: 0;
+}
+.model-info code,
+.model-connect small,
+.model-info li {
+  overflow-wrap: anywhere;
+}
+.model-connect details[open] .field,
+.model-connect details[open] .inline-toggle {
+  margin-top: 10px;
+}
+.model-id-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.model-id-row .field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.model-dialog .form-actions {
+  flex-wrap: wrap;
+  justify-content: end;
+}
+.resource-filters {
+  margin: 18px 0 14px;
+  justify-content: flex-start;
+  gap: 10px 18px;
+}
+.resource-filters > .text-button{margin-inline-start:auto}
+.resource-filters input[type='search'] {
+  flex: 1;
+  min-width: min(210px, 100%);
+  max-width: 460px;
+}
+.resource-list {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.resource-list .resource-service,
+.resource-runtime {
+  padding: 14px 18px;
+  margin: 0;
+  min-width: 0;
+}
+.resource-service header {
+  gap: 8px 14px;
+}
+.resource-service header strong {
+  margin-right: auto;
+}
+.resource-service small {
+  color: var(--muted);
+}
+.resource-service header button,
+.resource-model button {
+  flex-shrink: 0;
+}
+.resource-model {
+  display: grid;
+  grid-template-columns: minmax(100px, 2fr) minmax(120px, 3fr) auto;
+  gap: 10px 20px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.resource-model div,
+.resource-service header strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.resource-model strong,
+.resource-model small {
+  display: block;
+}
+.resource-model small {
+  margin-top: 3px;
+}
+.resource-runtime summary,
+.resource-model summary {
+  cursor: pointer;
+}
+@media (max-width: 750px) {
+  .resource-model {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .resource-model button {
+    justify-self: start;
+  }
+  .model-dialog-content {
+    padding: 14px;
+  }
+}
+.model-connect .field,
+.model-info .field {
+  margin: 0;
+}
+.model-connect .model-id-row > .field {
+  margin: 0;
+}
+.model-dialog-content .model-connect .form-actions,
+.model-info .form-actions {
+  margin-top: 6px;
+}
+.model-connect .model-id-row > button {
+  min-height: 39px;
+}
+.model-dialog .model-connect > details > summary {
+  cursor: pointer;
+}
+.model-connect .field input,
+.model-dialog .model-connect select {
+  max-width: 100%;
+}
+.model-dialog:has(.inference-editor) .service-editor {
+  margin: 0;
+  min-width: 0;
+}
+.plugin-inference-routes .model-choice {
+  margin-top: 16px;
+}
+.plugin-inference-routes > summary {
+  cursor: pointer;
+}
+.model-choice small .text-button {
+  vertical-align: baseline;
+}

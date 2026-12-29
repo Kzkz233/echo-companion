@@ -1,7 +1,7 @@
 {
   "id": "worker-dsh",
-  "name": "DeepSeek Harness Worker",
-  "description": "Delegate project tasks to dedicated DeepSeek Harness sessions.",
+  "name": "DeepSeek worker",
+  "description": "Connect to DeepSeek Harness (DSH) via ACP to run tasks in a dedicated session.",
   "version": "0.10.0",
   "dependencies": [],
   "permissions": [

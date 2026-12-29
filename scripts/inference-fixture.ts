@@ -10,7 +10,7 @@ import {
 export function seedProfile(app: Application, raw: Profile) {
   const p = profileSchema.parse(raw),
     adapterId = p.kind === 'onnx' ? 'local-models.onnx' :
-      ['codex', 'dsh'].includes(p.kind) ? `worker-${p.kind}.provider` : 'core.' + p.kind,
+      ['codex', 'dsh','acp','agy'].includes(p.kind) ? `worker-${p.kind}.provider` : 'core.' + p.kind,
     adapter = app.router.inference.adapter(adapterId);
   const connection = connectionSchema.parse({
     id: p.connectionId ?? p.id,
@@ -25,7 +25,7 @@ export function seedProfile(app: Application, raw: Profile) {
           ...(['api', 'onnx'].includes(p.kind) ? {} : { provider: p.provider }),
           ...(p.kind === 'dsh' ? { api: p.api } : {}),
           ...(['api', 'pi'].includes(p.kind) ? { protocol: p.protocol } : {}),
-          ...(['codex', 'dsh'].includes(p.kind)
+          ...(['codex', 'dsh','acp','agy'].includes(p.kind)
             ? { command: p.command, args: p.args, cwd: p.cwd }
             : {}),
         }).filter(([key]) => key in ((adapter.connectionSchema as any).properties ?? {})),

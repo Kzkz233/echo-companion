@@ -67,13 +67,14 @@ try {
     `http://127.0.0.1:${server.port}/?page=character-session&persona=example-aria#token=${server.token}`,
   );
   await bottom();
-  await page.getByRole('tab', { name: '聊天', exact: true }).click();
+  await page.getByRole('button', { name: '返回聊天', exact: true }).click();
   await bottom();
   await page.locator('.messages').evaluate((el) => {
     el.scrollTop = 0;
   });
   await page.waitForTimeout(100);
-  await page.getByRole('tab', { name: '后台工作会话', exact: true }).click();
+  await page.locator('#role-automation').click();
+  await page.getByRole('button',{name:'后台工作会话',exact:true}).click();
   await bottom();
   // Late layout growth must stay anchored, even without a new message event.
   await page.locator('.message-list-content').evaluate((el) => {

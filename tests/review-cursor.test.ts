@@ -12,7 +12,7 @@ test('pending candidate cursor does not skip rows when earlier candidates are re
   } }, internal);
   fake.responder = async request => {
     const job = app.reviews.jobs().find(job => job.state === 'running')!;
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
     const call = (name: string, input: any) => app.registry.call(name, input, caller) as Promise<any>;
     const packet = await call('review.readMaterial', { jobId: job.id });
     await call('review.checkpoint', { jobId: job.id, packetIndex: 0, candidates: [0, 1, 2].map(index => ({

@@ -675,7 +675,7 @@ export class IndexGenerations {
         owner: 'semantic',
         description: '管理可回滚的知识入库迁移',
         permission: write ? 'semantic.write' : 'semantic.read',
-        mcp: false,
+        agentTool: false,
         input,
         output: z.unknown(),
         run,

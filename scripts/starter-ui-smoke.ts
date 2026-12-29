@@ -41,7 +41,8 @@ try {
   await page.locator('.starter-characters').getByLabel('主会话模型', { exact: true }).last().selectOption('demo-model');
   await page.screenshot({ path: join(project, 'docs/screenshots/starter-studio.png') });
   await page.getByRole('button', { name: '创建两个伙伴及群聊', exact: true }).click();
-  await page.getByRole('tab', { name: '后台工作会话', exact: true }).click();
+  await page.locator('#role-automation').click();
+  await page.getByRole('button',{name:'后台工作会话',exact:true}).click();
   await page.getByRole('button', { name: '停用伙伴', exact: true }).waitFor();
   await page.screenshot({ path: join(project, 'docs/screenshots/starter-character.png') });
   await page.getByRole('button', { name: '配置伙伴', exact: true }).click();
@@ -50,7 +51,7 @@ try {
   assert((await page.getByLabel('QQ 回复风格', { exact: true }).inputValue()).length > 35);
   await page.getByRole('button', { name: '工具与委派', exact: true }).click();
   const delegation = page.locator('[data-role-feature="delegation"]');
-  await delegation.locator('summary').filter({hasText:'高级设置'}).click();
+  await delegation.locator('summary').filter({hasText:'主会话委派指引'}).click();
   await delegation.getByText('主会话委派指引', {exact:true}).waitFor();
   assert((await delegation.locator('textarea').first().inputValue()).length > 20);
   await delegation.getByLabel('子任务执行方式', {exact:true}).waitFor();
@@ -58,7 +59,7 @@ try {
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('button', { name: '停用伙伴', exact: true }).click();
   await page.getByRole('button', { name: '启用伙伴', exact: true }).waitFor();
-  await page.getByRole('tab', { name: '聊天', exact: true }).click();
+  await page.getByRole('button', { name: '返回聊天', exact: true }).click();
   assert.equal(await page.getByRole('textbox', { name: '聊天消息' }).isDisabled(), true);
   await page.screenshot({ path: join(project, 'docs/screenshots/character-paused.png') });
   await page.goto(`http://127.0.0.1:${http.port}/?persona=example-aria#token=${http.token}`);

@@ -128,6 +128,7 @@ try {
   const historyBudget = page.getByLabel('参考最近消息数');
   await historyBudget.waitFor({state:'attached'});
   assert.equal(await historyBudget.isVisible(),false);
+  assert.equal(await navigation.getByRole('button',{name:'高级设置',exact:true}).count(),0);
   await navigation.getByRole('button',{name:'模型与权限'}).first().click();
   const advanced=page.locator('.role-editor-content details').filter({hasText:'压缩触发上限'}).first();
   await advanced.waitFor({state:'attached'});

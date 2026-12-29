@@ -121,7 +121,7 @@ test('HTTP requires token and rejects foreign origins and rebinding hosts', asyn
   assert.equal(response.status, 200);
   assert.equal((await response.json()).result.version, version);
 });
-test('MCP exposes only selected operation permissions', async (t) => {
+test('No inbound MCP even with desktop credentials', async (t) => {
   const app = await setup(t);
   const http = await serve(app, { webRoot: join(project, 'dist/web') });
   t.after(() => http.close());
@@ -134,11 +134,7 @@ test('MCP exposes only selected operation permissions', async (t) => {
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   });
-  assert.equal(response.status, 200);
-  const data: any = await response.json();
-  assert(data.result.tools.some((t: any) => t.name === 'memory_recall'));
-  assert(!data.result.tools.some((t: any) => t.name === 'memory_save'));
-  assert(!data.result.tools.some((t: any) => t.name === 'conversations_send'));
+  assert.equal(response.status, 404);
 });
 
 test('local HTTP refuses browser-blocked configured ports before binding',async()=>{const server=createServer();await assert.rejects(listenBrowserHttp(server,6667),/浏览器/);assert.equal(server.listening,false);assert(blockedBrowserPorts.has(10080));assert(!blockedBrowserPorts.has(7243));});

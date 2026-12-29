@@ -25,6 +25,10 @@ export function usePreferences() {
 const index = new Map<string, [string, string]>();
 for (const pair of catalog as [string, string][]) for (const text of pair) index.set(text, pair);
 export function t(source: string, parameters?: Record<string, string | number>): string {
+  // Older delivery plans retain a snapshot of the original recipient label.
+  // Format the historical address without mutating its immutable routing data.
+  const legacy = typeof source==='string' && /^QQ(?: bot)? · (c2c|group):([A-Za-z0-9_-]{8,})$/i.exec(source);
+  if(legacy) return t(legacy[1]==='group'?'QQ 群聊':'QQ 私聊')+' · …'+legacy[2].slice(-4);
   const text = index.get(source)?.[value.language === 'en' ? 1 : 0] ?? source;
   return parameters
     ? text.replace(/\{(\w+)\}/g, (token, key) =>
@@ -93,6 +97,13 @@ function apply() {
   document.documentElement.dataset.echoTheme = appearance.mode;
   document.documentElement.dataset.echoReducedMotion = String(appearance.reducedMotion);
   document.documentElement.lang = value.language;
+  const root=document.documentElement;
+  const fonts={system:'',yahei:'"Microsoft YaHei UI", "Microsoft YaHei", sans-serif',deng:'DengXian, sans-serif',song:'SimSun, "Songti SC", serif'};
+  root.style.setProperty('--echo-typeface',fonts[value.font??'system']);
+  const zoom=(value.zoom??100)/100;
+  root.style.setProperty('--echo-zoom',String(zoom));
+  const size=()=>{root.dataset.echoNarrow=String(innerWidth/zoom < 780)};
+  size();
   dispatchEvent(new CustomEvent('echo-theme-changed', { detail: appearance }));
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
@@ -104,6 +115,7 @@ function apply() {
     void import('@tauri-apps/api/core')
       .then(({ invoke }) =>
         Promise.all([
+          invoke('set_close_behavior',{background:value.closeToTray!==false}),
           invoke('set_language', { language: value.language }),
           invoke('set_appearance', { theme: value.theme ?? 'system' }),
         ]),
@@ -120,6 +132,7 @@ export function setPreferences(next: Preferences, local = false) {
   apply();
   for (const notify of listeners) notify();
 }
+window.addEventListener('resize',()=>{document.documentElement.dataset.echoNarrow=String(innerWidth/((value.zoom??100)/100)<780)});
 systemAppearance.addEventListener('change', () => {
   if (!value.theme || value.theme === 'system') apply();
 });

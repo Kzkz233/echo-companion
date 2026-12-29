@@ -1,3 +1,6 @@
+import {PageHeading} from './page-header.tsx';
+import {useApp} from './workbench-context.ts';
+import {BatchToggle,ReaderBack,ReaderTask} from './reader-controls.tsx';
 import { AppTime } from './message-time.tsx';
 import { KnowledgeQuery, searchKnowledge } from './knowledge-query.tsx';
 import type { ParserDescriptor } from '../../../packages/contracts/parsing.ts';
@@ -41,6 +44,9 @@ export function KnowledgeView({
   fixedSelection?: KnowledgeSelection;
 }) {
   const confirm = useConfirm();
+  const actionError=useApp()?.error;
+  const importDialog=useRef<HTMLDialogElement>(null);
+  const [readerTools,showTools]=useState(false);
   const [items, setItems] = useState<any[]>([]),
     [vault, setVault] = useState(
       fixedSelection?.vaultId ?? data.vaults.find((v: any) => !v.owner)?.id ?? '',
@@ -79,6 +85,7 @@ export function KnowledgeView({
       queries: [],
       kind: '',
     }),
+    [batch,setBatch]=useState(false),
     [archive, setArchive] = useState(false),
     [checked, setChecked] = useState<string[]>([]),
     [destination, setDestination] = useState(''),
@@ -165,12 +172,13 @@ export function KnowledgeView({
   }, [vault]);
   const providerShape=JSON.stringify(data.providers);
   useEffect(()=>{let active=true;void rpc('knowledge.parsers',{}).then(value=>{if(active)setParserCatalog(value);}).catch(e=>setIssue(e.message));return()=>{active=false;};},[providerShape]);
+  const uncategorized = !grouped && folder === ':root';
   const scope = {
     vaultId: vault,
     kind: kind || 'all',
     collectionId,
-    folder: grouped ? undefined : folder || undefined,
-    folderExact: !grouped && (searchOptions.folderExact ?? false),
+    folder: grouped ? undefined : uncategorized ? '' : folder || undefined,
+    folderExact: uncategorized || !grouped && (searchOptions.folderExact ?? false),
     archived: archive,
   };
   useEffect(() => {
@@ -185,7 +193,7 @@ export function KnowledgeView({
   useEffect(() => {
     void load().catch((e) => setIssue(e.message));
   }, []);
-  const working = jobs.some((j) => ['running', 'queued'].includes(j.state));
+  const working = jobs.some((j) => j.vaultId===vault&&['running', 'queued'].includes(j.state));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const update = (e: any) => {
@@ -220,10 +228,27 @@ export function KnowledgeView({
       setReading(false);
     }
   };
+  useEffect(()=>{
+    if(panel!=='import')return;
+    const dialog=importDialog.current;
+    if(!dialog)return;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[panel]);
+  useEffect(()=>{
+    if(fixedSelection)return;
+    const start=()=>{
+      if(sessionStorage.getItem('echo.knowledge.import')!=='open')return;
+      sessionStorage.removeItem('echo.knowledge.import');
+      openPanel('import');
+    };
+    start();window.addEventListener('echo:selection',start);
+    return ()=>window.removeEventListener('echo:selection',start);
+  },[folder,uncategorized,fixedSelection]);
   const openPanel = (next: string) =>
     requestNavigation(() => {
       setDraft(undefined);
-      if (next === 'import') setImportFolder(folder);
+      if (next === 'import') setImportFolder(uncategorized?'':folder);
       setPanel(next);
     });
   useEffect(() => {
@@ -256,7 +281,7 @@ export function KnowledgeView({
         title: '',
         text: '',
         vaultId: vault,
-        path: folder ? folder + '/' + crypto.randomUUID() + '.md' : undefined,
+        path: folder && !uncategorized ? folder + '/' + crypto.randomUUID() + '.md' : undefined,
       };
       baseline.current = initial;
       setDraft(initial);
@@ -269,12 +294,13 @@ export function KnowledgeView({
       Boolean(item.metadata?.archived) === archive &&
       (grouped
         ? !memberIds || memberIds.has(item.id)
-        : !folder ||
+        : uncategorized ? !item.logicalPath?.includes('/') : !folder ||
           (searchOptions.folderExact
             ? (item.logicalPath ?? '').split('/').slice(0, -1).join('/') === folder
             : (item.logicalPath ?? '').startsWith(folder + '/'))),
   );
   const displayPath = (path: string) => {
+    if (!grouped && path===':root') return t('未归类');
     if (collectionTree.has(path)) {
       return path
         .split('/')
@@ -295,6 +321,15 @@ export function KnowledgeView({
       .join(' / ');
   };
   const docs = hits ?? filtered;
+  const closeReader=()=>{
+    readVersion.current++;
+    showTools(false);setReading(false);setSelected(undefined);setSourceState(undefined);setRevisions([]);
+    if(panel==='source')setPanel('');
+  };
+  const chooseFolder=(next:string,archived=archive)=>requestNavigation(()=>{
+    setDraft(undefined);setPanel('');closeReader();setFolder(next);setArchive(archived);
+    setHits(undefined);setChecked([]);setBatch(false);setDestination('');searchVersion.current++;
+  });
   useEffect(() => setListPage(0), [vault, kind, folder, archive, hits]);
   const folders = grouped
     ? [...collectionTree.keys()]
@@ -308,8 +343,8 @@ export function KnowledgeView({
             }),
         ),
       ].sort() as string[]);
-  const maintain = async (action: string) => {
-    if (!checked.length) return;
+  const maintain = async (action: string, selection = checked) => {
+    if (!selection.length) return;
     if (
       !(await confirm({
         title: action === 'delete' ? t('永久删除所选知识？') : t('更新所选条目？'),
@@ -326,9 +361,9 @@ export function KnowledgeView({
       () =>
         rpc('knowledge.maintain', {
           vaultId: vault,
-          items: checked.map((id) => {
+          items: selection.map((id) => {
             const item = items.find((i) => i.id === id && i.vaultId === vault);
-            return { id, revision: item.revision };
+            return { id, revision: selected?.id===id && selection!==checked ? selected.revision : item.revision };
           }),
           action,
           folder: destination,
@@ -344,14 +379,10 @@ export function KnowledgeView({
   };
 
   return (
-    <div className="knowledge-page">
-      {!fixedSelection && (
+    <div className="knowledge-page reading-surface">
+      {!fixedSelection && <PageHeading>
         <div className="page-title page-title-actions">
-          <div>
-            <h1>
-              {activeVault?.owner ? libraryLabel(activeVault, data.plugins) : t('个人知识库')}
-            </h1>
-          </div>
+          <h1>{t('知识库')}</h1>
           <div className="row">
             <Button secondary onClick={begin} disabled={!vault || !editable}>
               <Icon name="plus" size={15} />
@@ -366,7 +397,12 @@ export function KnowledgeView({
             </Button>
           </div>
         </div>
-      )}
+      </PageHeading>}
+      {selected&&<button className="text-button reader-tools-toggle" aria-expanded={readerTools} onClick={()=>showTools(!readerTools)}>
+        <Icon name="search" size={15}/>{t('搜索与目录')}{query?' · '+query:''}
+        <Icon name="chevron" size={13}/>
+      </button>}
+      <div hidden={!!selected&&!readerTools} className="library-browse-tools">
       <div className="library-toolbar">
         {!fixedSelection && data.vaults.filter((v: any) => !v.owner || v.id === vault).length > 1 && (
           <select
@@ -378,6 +414,7 @@ export function KnowledgeView({
                 readVersion.current++;
                 searchVersion.current++;
                 setReading(false);
+                setBatch(false);
                 setVault(next);
                 setKind('');
                 setArchive(false);
@@ -406,12 +443,12 @@ export function KnowledgeView({
               ))}
           </select>
         )}
-        <KnowledgeQuery query={query} options={searchOptions} onChange={q=>{setQuery(q);searchVersion.current++;setHits(undefined);}}
+        <KnowledgeQuery query={query} options={searchOptions} onChange={q=>{setQuery(q);searchVersion.current++;setHits(undefined);setChecked([]);setBatch(false);}}
           onSearch={()=>void act(async()=>{
             const current=++searchVersion.current;
             const results=await searchKnowledge(query, searchOptions, scope, grouped);
-            if(current===searchVersion.current)setHits(results);
-          },t('检索完成'))} />
+            if(current===searchVersion.current){closeReader();setHits(results);setBatch(false);setChecked([])}
+          },'')} />
         {!fixedSelection && (
           <button
             className="secondary"
@@ -420,13 +457,20 @@ export function KnowledgeView({
             {t('库管理')}
           </button>
         )}
-        <button
+        {(fixedSelection||panel==='libraries'||panel==='export')&&<button
           className="secondary"
           onClick={() => openPanel(panel === 'export' ? '' : 'export')}
           disabled={!vault}
         >
           {t('导出')}
+        </button>}
+      </div>
+      <div className="library-options">
+      <div className="knowledge-location">
+        <button className="text-button" onClick={() => setShowFolders(!showFolders)}>
+          {showFolders ? t('隐藏目录树') : t('显示目录树')}
         </button>
+        {(!showFolders||folder)&&<span>{folder ? displayPath(folder) : t(grouped ? '全部文献' : '全部目录')}</span>}
       </div>
       <KnowledgeSearch
         managing={fixedSelection || panel === 'libraries'}
@@ -444,6 +488,8 @@ export function KnowledgeView({
           setHits(undefined);
         }}
       />
+      </div>
+      </div>
       {!fixedSelection && !editable && (
         <div className="managed-library-note">
           <span>{t('此库由插件管理，正文与结构通过所属功能修改。')}</span>
@@ -467,7 +513,9 @@ export function KnowledgeView({
           </Button>
         </div>
       )}
+      {panel==='stored'&&<div className="row"><span>{t('原件已保存')}</span><Button secondary onClick={()=>setPage('files')}>{t('查看原件')}</Button></div>}
       {panel === 'import' && (
+        <dialog ref={importDialog} aria-label={t('导入原件')} onCancel={e=>{e.preventDefault();setPanel('')}} className="task-drawer knowledge-import-sheet">
         <div className="card operation-panel">
           <div className="row between">
             <h2>{t('导入原件')}</h2>
@@ -480,7 +528,7 @@ export function KnowledgeView({
             </button>
           </div>
           <p className="muted">
-            {t('每份原件对应一个知识包。启用文档解析后可处理 PDF 和 Office。')}
+            {t('保存并解析后可以检索正文。只保存原件时，稍后仍可从原件库发起解析。')}
           </p>
           <div className="form-grid">
             <PathInput label={t('材料文件路径')} value={source} onChange={setSource} />
@@ -513,6 +561,8 @@ export function KnowledgeView({
             </label>
 
           </div>
+          {actionError&&<p className="warning" role="alert">{actionError}</p>}
+          {importMode==='archive'&&<p className="muted">{t('只归档文件，不创建可检索的正文。之后可在原件页选择解析。')}</p>}
           <div className="row">
             <Button
               disabled={!source.trim() || !vault}
@@ -521,8 +571,8 @@ export function KnowledgeView({
                   async () => {
                     if (importMode === 'archive') {
                       await rpc('files.import', { vaultId: vault, source });
+                      setPanel('stored');
                       setSource('');
-                      setPanel('');
                       return;
                     }
                     const item = await rpc('knowledge.import-job', {
@@ -545,7 +595,7 @@ export function KnowledgeView({
               {t('导入')}
             </Button>
           </div>
-        </div>
+        </div></dialog>
       )}
       {panel === 'libraries' && (
         <div className="card operation-panel">
@@ -817,7 +867,7 @@ export function KnowledgeView({
               <Icon name="close" />
             </button>
           </div>
-          <p className="reader-path">{selected.source || t('独立笔记')}</p>
+          <p className="reader-path">{selected.source || selected.original?.name || t('独立笔记')}</p>
           <p>
             {sourceState
               ? t(
@@ -829,7 +879,7 @@ export function KnowledgeView({
                       unavailable: '暂不可读取',
                       oversize: '文件超过读取限制',
                       managed: '由来源插件维护',
-                      note: '独立笔记',
+                      note: '独立笔记', snapshot:'已归档快照',
                     } as any
                   )[sourceState.state],
                 )
@@ -931,13 +981,8 @@ export function KnowledgeView({
           </div>
         </div>
       )}
-      <div className="knowledge-location">
-        <button className="text-button" onClick={() => setShowFolders(!showFolders)}>
-          {showFolders ? t('隐藏目录树') : t('显示目录树')}
-        </button>
-        <span>{folder ? displayPath(folder) : t(grouped ? '全部文献' : '全部目录')}</span>
-      </div>
-      <div className={'library-layout knowledge-browser ' + (!showFolders ? 'folders-hidden' : '')}>
+
+      <div className={'library-layout knowledge-browser reader-split ' + (!showFolders ? 'folders-hidden' : '')+(selected||reading?' reading':'')}>
         {showFolders && (
           <aside className="card folder-tree">
             <select
@@ -945,18 +990,18 @@ export function KnowledgeView({
               aria-label={t(grouped ? '知识分组' : '知识目录')}
               value={folder}
               onChange={(e) => {
-                setFolder(e.target.value);
-                setHits(undefined);
-                setChecked([]);
+                chooseFolder(e.target.value);
               }}
             >
               <option value="">{t(grouped ? '全部文献' : '全部目录')}</option>
+              {!grouped && <option value=":root">{t('未归类')}</option>}
               {folders.map((path) => (
                 <option key={path} value={path}>
                   {displayPath(path)}
                 </option>
               ))}
             </select>
+            {!grouped && <button className={'uncategorized-folder archive-folder '+(uncategorized?'selected':'')} onClick={()=>chooseFolder(':root')}>{t('未归类')}</button>}
             <KnowledgeTree
               folders={folders}
               selected={folder}
@@ -971,20 +1016,11 @@ export function KnowledgeView({
                     }
                   : undefined
               }
-              onSelect={(path) => {
-                setFolder(path);
-                setHits(undefined);
-                setChecked([]);
-              }}
+              onSelect={path=>chooseFolder(path)}
             />
             <button
               className={'archive-folder ' + (archive ? 'selected' : '')}
-              onClick={() => {
-                setArchive(!archive);
-                setFolder('');
-                setHits(undefined);
-                setChecked([]);
-              }}
+              onClick={()=>chooseFolder('',!archive)}
             >
               {archive ? t('返回当前条目') : t('归档条目')}
             </button>
@@ -994,6 +1030,7 @@ export function KnowledgeView({
           <div className="list-heading">
             <h2>{hits ? t('检索结果') : t('条目')}</h2>
             <span className="count-badge">{docs.length}</span>
+            {!hits&&editable&&!grouped&&<BatchToggle active={batch} onChange={v=>{setBatch(v);setChecked([])}}/>}
             {hits && (
               <button
                 className="text-button"
@@ -1008,7 +1045,7 @@ export function KnowledgeView({
           </div>
           {docs.slice(listPage * 100, (listPage + 1) * 100).map((item: any) => (
             <div className="knowledge-select-row" key={(item.vaultId ?? vault) + ':' + item.id}>
-              {!hits && editable && (
+              {!hits && editable && batch && (
                 <input
                   type="checkbox"
                   aria-label={t('选择条目') + ' ' + item.title}
@@ -1062,8 +1099,7 @@ export function KnowledgeView({
                       ? displayPath(item.logicalPath.split('/').slice(0, -1).join('/')) ||
                         t(kinds[item.kind] ?? '知识')
                       : t(kinds[item.kind] ?? '检索结果')}
-                    {item.revision ? t(' · v') + item.revision : ''}
-                    {item.method ? ' · ' + item.method + ' · ' + Number(item.score).toFixed(3) : ''}
+
                   </small>
                   {hits && <p>{item.text?.slice(0, 140)}</p>}
                 </div>
@@ -1102,14 +1138,13 @@ export function KnowledgeView({
             </div>
           ) : selected ? (
             <>
-              <div className="reader-title">
-                <div>
-                  <span className="eyebrow">
-                    {t(kinds[selected.kind] ?? selected.kind)} {t('· v')}
-                    {selected.revision}
-                  </span>
-                  <h2>{selected.title}</h2>
-                </div>
+              <div className="reader-controls note-actions">
+                <ReaderBack back={closeReader}/>
+              <small className="reader-path">
+                {selected.logicalPath
+                  ? displayPath(selected.logicalPath.split('/').slice(0, -1).join('/'))
+                  : (selected.source ?? '')}
+              </small>
                 <div className="row">
                   <button
                     className="text-button"
@@ -1159,20 +1194,10 @@ export function KnowledgeView({
                       {t('编辑')}
                     </button>
                   )}
-                  <button
-                    className="icon-button"
-                    aria-label={t('关闭知识正文')}
-                    onClick={() => setSelected(undefined)}
-                  >
-                    <Icon name="close" size={15} />
-                  </button>
+
                 </div>
               </div>
-              <small className="reader-path">
-                {selected.logicalPath
-                  ? displayPath(selected.logicalPath.split('/').slice(0, -1).join('/'))
-                  : (selected.source ?? '')}
-              </small>
+              <h2 className="note-title">{selected.title}</h2>
               <Suspense fallback={<p>{t('正在排版…')}</p>}>
                 <Body
                   document={selected}
@@ -1181,6 +1206,22 @@ export function KnowledgeView({
                   }
                 />
               </Suspense>
+              <div className="reader-reply">
+                <ReaderTask goal={t('请概括这篇知识页的要点：{title}（库：{vault}，条目：{id}）',{title:selected.title,vault:selected.vaultId??vault,id:selected.id})}/>
+              </div>
+              <div className="note-settings">
+              <small className="muted">{t(kinds[selected.kind]??selected.kind)} {t('· v')}{selected.revision}</small>
+              {editable && !grouped && !selected.metadata?.producer && <details className="knowledge-maintenance">
+                <summary>{t('整理条目')}</summary>
+                <div className="row wrap">
+                  <input aria-label={t('移动到目录')} list="entry-folders" placeholder={t('目标目录')} value={destination} onChange={e=>setDestination(e.target.value)}/>
+                  <datalist id="entry-folders">{folders.map(p=><option key={p} value={p}/>)}</datalist>
+                  <Button secondary onClick={()=>maintain('move',[selected.id])}>{t('移动')}</Button>
+                  <Button secondary onClick={()=>maintain(archive?'restore':'archive',[selected.id])}>{t(archive?'恢复':'归档')}</Button>
+                  {archive && <Button secondary onClick={()=>maintain('delete',[selected.id])}>{t('永久删除')}</Button>}
+                </div>
+              </details>}
+              </div>
               {selected.nextOffset !== null && (
                 <div className="reader-footer">
                   <small>
@@ -1211,7 +1252,7 @@ export function KnowledgeView({
             </>
           ) : (
             <EmptyState title={t('选择一个条目阅读')} icon="knowledge">
-              {t('Markdown 正文与附件会显示在这里。')}
+              {t('在左侧选择条目，或搜索正文。')}
             </EmptyState>
           )}
         </div>

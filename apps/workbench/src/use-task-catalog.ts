@@ -8,7 +8,7 @@ type Definitions = {
   sources?: { id: string; label: string }[];
 };
 type Instances = { types: { id: string; items: AutomationItem[] }[]; unavailable: string[] };
-export function useTaskCatalog(only?: string) {
+export function useTaskCatalog(only?: string, brief = false) {
   const [catalog, setCatalog] = useState<Definitions>({ types: [], unavailable: [] });
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -20,11 +20,11 @@ export function useTaskCatalog(only?: string) {
       if (invalidate) definitions.current = undefined;
       try {
         const description = (definitions.current ??= rpc<Definitions>('automation.types', {
-          type: only,
+          type: only,brief,
         }));
         const [spec, status] = await Promise.all([
           description,
-          rpc<Instances>('automation.instances', { type: only }),
+          rpc<Instances>('automation.instances', { type: only,brief }),
         ]);
         const rows = new Map(status.types.map((t) => [t.id, t.items]));
         const value = {
@@ -47,7 +47,7 @@ export function useTaskCatalog(only?: string) {
         }
       }
     },
-    [only],
+    [only,brief],
   );
   useEffect(() => {
     setReady(false);
@@ -57,7 +57,7 @@ export function useTaskCatalog(only?: string) {
     const update = (event: Event) => {
       const kind = (event as CustomEvent).detail.type;
       const changed =
-        /^(plugins\.|capabilities\.|inference\.|binding\.|conversations?\.(created|updated|deleted)|characters\.updated|mail\.updated|review\.sources|observation\.tasks\.changed)/.test(
+        /^(plugins\.|capabilities\.|inference\.|connections\.|models\.|binding\.|conversations?\.(created|updated|deleted)|characters\.updated|mail\.updated|review\.sources|observation\.tasks\.changed)/.test(
           kind,
         );
       if (

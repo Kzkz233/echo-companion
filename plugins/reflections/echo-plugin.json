@@ -19,19 +19,21 @@
   "settings": [
     {
       "key": "inject",
-      "label": "向启用人格记忆的会话注入当前关注",
+      "label": "对话时参考近期关注",
       "type": "boolean"
     },
     {
       "key": "maxNotes",
-      "label": "最多注入条数",
+      "label": "最多参考条数",
+      "advanced": true,
       "type": "number",
       "min": 1,
       "max": 20
     },
     {
       "key": "maxChars",
-      "label": "注入字符上限",
+      "label": "最多参考字符数",
+      "advanced": true,
       "type": "number",
       "min": 300,
       "max": 10000
@@ -41,6 +43,7 @@
     "reflections"
   ],
   "characterSettings": {
+    "optionsLabel": "关注内容与长度",
     "section": "memory",
     "title": "记忆与资料",
     "order": 20

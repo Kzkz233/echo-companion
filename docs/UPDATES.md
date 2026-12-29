@@ -4,11 +4,11 @@
 
 ## 从 Echo Agent 升级
 
-从 0.23.0 开始，GitHub 仓库名改为 `echo-companion`。旧客户端可能无法识别新的下载地址。请从[发布页](https://github.com/Kzkz233/echo-companion/releases)下载对应的 `.echo-update` 文件，在原应用中手动导入并重启。原安装位置、数据目录和 `echo-agent` 命令继续有效。新版可从新仓库检查更新。
+从 0.23.0 开始，GitHub 仓库名改为 `echo-companion`。旧客户端可能无法识别新的下载地址。请从[发布页](https://github.com/Kzkz233/echo-companion/releases)下载对应的 `.echo-update` 文件，在原应用中手动导入并重启。原安装位置、数据目录和 `echo-companion` 命令继续有效。新版可从新仓库检查更新。
 
 ## 应用内更新
 
-1. 打开 **设置 → 运行维护 → 版本与更新**。
+1. 打开 **设置 → 关于 Echo**。
 2. 点击 **检查更新**，从 GitHub Releases 获取稳定版本。
 3. 下载并暂存更新，保存编辑内容后点击 **重启并更新**。
 4. 启动后核对桌面、前端与后端的版本和构建标识。
@@ -29,7 +29,7 @@
 PowerShell 中可计算下载文件的校验值，与 `SHA256SUMS.txt` 对照。
 
 ```powershell
-Get-FileHash '.\Echo-Companion_0.23.0_x64-setup.exe' -Algorithm SHA256
+Get-FileHash '.\Echo-Companion_0.27.1_x64-setup.exe' -Algorithm SHA256
 ```
 
 ## 命令行更新
@@ -37,16 +37,16 @@ Get-FileHash '.\Echo-Companion_0.23.0_x64-setup.exe' -Algorithm SHA256
 在 Echo 安装目录中执行下列命令。
 
 ```powershell
-.\echo-agent.cmd update check
-.\echo-agent.cmd update stage
-.\echo-agent.cmd update apply
+.\echo-companion.cmd update check
+.\echo-companion.cmd update stage
+.\echo-companion.cmd update apply
 ```
 
 `update apply` 返回提交结果。重启后再次检查，完成状态应为 `journal.phase = complete`，桌面与后端构建应一致。
 
 ```powershell
-.\echo-agent.cmd update status --json
-.\echo-agent.cmd doctor --json
+.\echo-companion.cmd update status --json
+.\echo-companion.cmd doctor --json
 ```
 
 暂存本地包时，在 `update stage` 后提供文件路径。运行中的推理、消息投递或未保存编辑可能阻止重启，使用 `maintenance` 查看等待项。

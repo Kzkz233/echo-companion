@@ -20,6 +20,7 @@ export const characterDraft = z.object({
     .default([]),
   configurations: z.record(id, z.record(z.string(), z.unknown())).default({}),
   profileId: z.string().default(''),
+  followDefault:z.boolean().optional(),
   reasoning: reasoning.default('inherit'),
   routes: z.record(id, id).default({}),
   permissions: conversationPermissions.default(() => conversationPermissions.parse({})),
@@ -49,10 +50,12 @@ export type CharacterRecord = {
   revision: number;
   features: string[];
   mainConversationId: string;
+  followDefault?:boolean;
   routes: Record<string, string>;
   taskIds: { id: string; type: string; templateId?: string; enabledWhenAvailable?: boolean }[];
   toolPermissions?: string[];
   independentToolGrants?: boolean;
+  applicationTools?: boolean;
   state: 'configuring' | 'ready' | 'needs-attention';
   issue?: string;
   package?: CharacterDraft['package'];

@@ -13,7 +13,7 @@ test('shared modules remain grantable while every generic library read respects 
   const chat = conversation(app);
   app.store.set('mcp.permissions', grants);
   app.store.put('characters', 'companion', { id: 'companion', toolPermissions: grants, features: [] });
-  const caller = { kind: 'mcp' as const, personaId: 'companion', conversationId: chat.id,
+  const caller = { kind: 'agent' as const, personaId: 'companion', conversationId: chat.id,
     permissions: echoToolPermissions(app.store, false, { personaId: 'companion', conversationId: chat.id }, app.plugins.characterPermissions()) };
   assert.deepEqual([...caller.permissions], grants);
   const tools = new Set(app.registry.list(caller, true).map((tool) => tool.name));

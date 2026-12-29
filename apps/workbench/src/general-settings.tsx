@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { defaultNetworkSettings, networkSettings, type NetworkSettings } from '../../../packages/contracts/network-settings.ts';
 import type { Connection } from '../../../packages/contracts/inference.ts';
-import { LoginStartup } from './login-startup.tsx';
 import { rpc } from './client.ts';
 import { t } from './i18n.ts';
 import { Button, useUnsavedChanges } from './ui.tsx';
 
-export function GeneralSettings({ connections }: { connections: Connection[] }) {
+export function NetworkSettingsPage({ connections }: { connections: Connection[] }) {
   const [saved, setSaved] = useState<NetworkSettings>();
   const [mode, setMode] = useState<NetworkSettings['mode']>(defaultNetworkSettings.mode);
   const [proxy, setProxy] = useState('');
@@ -47,10 +46,8 @@ export function GeneralSettings({ connections }: { connections: Connection[] }) 
   }
   const resetFeedback = () => { setIssue(''); setMessage(''); };
   return <div className="stack">
-    <header className="page-heading"><h1>{t('常规')}</h1></header>
-    {("__TAURI_INTERNALS__" in window) && <LoginStartup />}
+    <header className="page-heading"><h1>{t('网络代理')}</h1></header>
     <section className="card stack">
-      <details className="setup-capability"><summary>{t('网络代理')} · {t(mode === 'system' ? '跟随系统' : mode === 'manual' ? '手动代理' : '直接连接')}</summary>
       <p className="muted">{t('内置模型服务共用此设置，适用于聊天、后台任务、上下文压缩和向量请求。本机回环地址始终直连。')}</p>
       <label className="field"><span>{t('模型连接方式')}</span>
         <select disabled={!saved || busy} value={mode} onChange={e => {setMode(e.target.value as NetworkSettings['mode']); resetFeedback();}}>
@@ -69,7 +66,6 @@ export function GeneralSettings({ connections }: { connections: Connection[] }) 
           {services.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select></label><Button secondary disabled={busy || changed || !saved} onClick={() => submit(true)}>{t('测试连接')}</Button></div>}
       {message && <p role="status">{message}</p>}{issue && <p role="alert" className="warning">{issue}</p>}
-      </details>
     </section>
   </div>;
 }

@@ -8,7 +8,7 @@ Echo is an independent application. Public sources and release inputs contain ge
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts`                 | Persisted companions/sources and backend request/result schemas                                                        |
 | `packages/kernel`                    | Canonical history, routing, queues, permissions, lifecycle, extension points, clock, events, secrets              |
-| `packages/backends`                  | Direct API, embedded pi, official Codex App Server and DSH SDK adapters                                           |
+| `packages/backends`                  | Direct API, embedded pi, shared ACP transport, Codex login and DSH provider settings                                           |
 | `plugins/files`                      | Optional library/container foundation, binary objects and scoped media access                                     |
 | `plugins/knowledge`                  | Markdown entries, properties/versions, one source to one current package, keyword retrieval and portable exports  |
 | `plugins/documents`                  | On-demand PDF/Office parsing Worker                                                                               |
@@ -26,7 +26,7 @@ Echo is an independent application. Public sources and release inputs contain ge
 | `plugins/notifications`, `scheduler` | Inbox/channel receipts and durable scheduled handlers                                                             |
 | `plugins/channels`, `qq`             | Explicit peer bindings, original-channel replies, official QQ gateway, direct networking and per-segment receipts |
 | `plugins/assets`, `backup`           | Optional image catalog/previews and verified snapshot/empty-target restore                                        |
-| `apps/server`                        | Composition, authenticated loopback RPC/SSE, media streaming and MCP facade                                       |
+| `apps/server`                        | Composition, authenticated loopback RPC/SSE, media streaming and local CLI                                       |
 | `apps/workbench`                     | Default-light React management UI, chat, calendar and Markdown reader                                             |
 | `apps/desktop`                       | Thin Tauri tray, on-demand management WebView and core launcher                                                   |
 | `native`                             | Windows capture/source proof/occlusion and native Win32 avatar                        |

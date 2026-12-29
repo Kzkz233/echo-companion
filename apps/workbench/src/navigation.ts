@@ -1,6 +1,7 @@
 export type View = { id: string; text: string };
 export type Section = { id: string; text: string; icon: string; group: string; views: View[] };
 export const sections: Section[] = [
+  {id:'home',text:'今天',icon:'home',group:'个人空间',views:[{id:'home',text:'今天'}]},
   {
     id: 'chat',
     text: '会话工作台',
@@ -19,7 +20,7 @@ export const sections: Section[] = [
       { id: 'character-session', text: '后台工作会话' },
       { id: 'character-wizard', text: '伙伴配置' },
       { id: 'persona-settings', text: '伙伴设定' },
-      { id: 'memory', text: '伙伴记忆' },
+      { id: 'memory', text: '记忆与资料' },
       { id: 'reflections', text: '伙伴关切' },
       { id: 'avatar', text: '桌宠展示' },
       { id: 'chatstick', text: '聊天表情' },
@@ -36,11 +37,12 @@ export const sections: Section[] = [
   },
   {
     id: 'automation',
-    text: '自动化任务',
+    text: '任务',
     icon: 'scheduler',
-    group: '交流与陪伴',
+    group: '个人空间',
     views: [
-      { id: 'automation', text: '任务总览' },
+      { id: 'task-hub', text: '任务总览' },
+      { id: 'automation', text: '自动化管理' },
       { id: 'care', text: '主动交流' },
       { id: 'observation', text: '实时观察' },
       { id: 'review', text: '记忆整理' },
@@ -51,78 +53,82 @@ export const sections: Section[] = [
     id: 'knowledge',
     text: '知识库',
     icon: 'knowledge',
-    group: '资料与事务',
+    group: '个人空间',
     views: [{ id: 'knowledge', text: '个人知识库' }],
   },
   {
     id: 'agenda',
-    text: '日程与计划',
+    text: '日程',
     icon: 'agenda',
-    group: '资料与事务',
+    group: '个人空间',
     views: [{ id: 'agenda', text: '日历与提醒' }],
   },
   {
     id: 'mail',
-    text: '邮箱工作台',
+    text: '邮箱',
     icon: 'mail',
-    group: '资料与事务',
-    views: [{ id: 'mail', text: '邮箱工作台' }],
+    group: '个人空间',
+    views: [{ id: 'mail', text: '邮箱' }],
   },
   {
     id: 'activity',
-    text: '通知与审批',
+    text: '通知中心',
     icon: 'notifications',
-    group: '资料与事务',
+    group: '个人空间',
     views: [
-      { id: 'notifications', text: '通知中心' },
-      { id: 'approvals', text: '操作审批' },
+      { id: 'approvals', text: '待处理' },
+      { id: 'notifications', text: '通知' },
+      { id: 'approval-history', text: '处理记录' },
     ],
   },
-  { id: 'general', text: '常规', icon: 'settings', group: '配置与维护', views: [{ id: 'general', text: '常规' }] },
-  {
-    id: 'appearance',
-    text: '外观与语言',
-    icon: 'settings',
-    group: '配置与维护',
-    views: [{ id: 'appearance', text: '外观与语言' }],
-  },
-  {
-    id: 'connections',
-    text: '服务连接',
-    icon: 'backends',
-    group: '配置与维护',
-    views: [{ id: 'backends', text: '模型服务' }, {id:'executors',text:'工作端'}, {id:'mcp-clients', text:'授权客户端'}],
-  },
+  { id: 'general', text: '常规', icon: 'settings', group: '设置', views: [{ id: 'general', text: '常规' }] },
+  {id:'appearance',text:'外观与语言',icon:'assets',group:'设置',views:[{id:'appearance',text:'外观与语言'}]},
+  {id:'chat-options',text:'聊天与通知',icon:'chat',group:'设置',views:[{id:'chat-options',text:'聊天与通知'}]},
+  {id:'resources',text:'应用模型',icon:'backends',group:'设置',views:[{id:'resources',text:'应用模型'}]},
+  {id:'workers',text:'工作端',icon:'delegation',group:'设置',views:[{id:'workers',text:'工作端'}]},
   {
     id: 'plugins',
     text: '扩展',
     icon: 'plugins',
-    group: '配置与维护',
-    views: [{ id: 'plugins', text: '扩展' }],
+    group: '设置',
+    views: [
+      { id: 'plugins', text: '组件与插件' },
+      { id: 'plugin-models', text: '插件模型' },
+      { id: 'external-tools', text: '外部 MCP' },
+    ],
   },
   {
     id: 'system',
-    text: '运行维护',
+    text: '数据与存储',
     icon: 'diagnostics',
-    group: '配置与维护',
+    group: '设置',
     views: [
-      { id: 'diagnostics', text: '运行诊断' },
-      { id: 'updates', text: '版本与更新' },
+      { id: 'storage', text: '存储位置' },
       { id: 'backup', text: '备份与恢复' },
     ],
   },
+  {
+    id: 'advanced', text: '高级设置', icon: 'settings', group: '设置',
+    views: [
+      { id: 'advanced', text: '网络代理' },
+      { id: 'application-tools', text: '应用工具' },
+      { id: 'app-access', text: '应用访问' },
+      { id: 'diagnostics', text: '运行诊断' },
+    ],
+  },
+  {id:'about',text:'关于 Echo',icon:'info',group:'设置',views:[{id:'updates',text:'版本与更新'}]},
 ];
 export const coreViews = new Set([
   'chat',
   'character-session',
   'automation',
-  'general',
+  'general','chat-options','storage',
   'appearance',
-  'backends',
-  'executors',
-  'mcp-clients',
+  'resources','plugin-models','workers','home','advanced','application-tools','app-access','task-hub',
+  'external-tools',
   'plugins',
   'diagnostics',
+  'approvals', 'approval-history',
   'updates',
 ]);
 export function navigationSections(pages: FrontendPageEntry[] = []): Section[] {
@@ -135,9 +141,10 @@ export function navigationSections(pages: FrontendPageEntry[] = []): Section[] {
         : page.placement === 'character'
           ? new Set(['personas'])
           : workspaceSections;
+    const parent = page.section === 'connections' ? 'resources' : page.section;
     let section =
-      page.section && parents.has(page.section)
-        ? result.find((item) => item.id === page.section)
+      parent && parents.has(parent)
+        ? result.find((item) => item.id === parent)
         : undefined;
     if (!section) {
       const id = 'extension-' + page.placement + '-' + page.owner;
@@ -149,10 +156,10 @@ export function navigationSections(pages: FrontendPageEntry[] = []): Section[] {
           icon: 'plugins',
           group:
             page.placement === 'settings'
-              ? '配置与维护'
+              ? '设置'
               : page.placement === 'character'
                 ? '交流与陪伴'
-                : '资料与事务',
+                : '个人空间',
           views: [],
         };
         result.push(section);
@@ -165,7 +172,7 @@ export function navigationSections(pages: FrontendPageEntry[] = []): Section[] {
 export const viewSection = (page: string, pages: FrontendPageEntry[] = []) =>
   navigationSections(pages).find((s) => s.views.some((v) => v.id === page));
 export const workspaceSections = new Set(['automation', 'knowledge', 'agenda', 'mail', 'activity']);
-export const settingsSections = new Set(['general', 'appearance', 'connections', 'plugins', 'system']);
+export const settingsSections = new Set(['general', 'appearance', 'plugins', 'system','workers','resources','chat-options','advanced','about']);
 export const isSettingsPage = (page: string, pages: FrontendPageEntry[] = []) =>
   (['settings', 'plugin-settings'].includes(
     pages.find((item) => item.id === page)?.placement ?? '',
@@ -219,6 +226,9 @@ export function workbenchLocation(
   current?: WorkbenchLocation,
   context?: { workspace?: boolean; roleId?: string | null },
 ): WorkbenchLocation {
+  if(page==='executors')page='workers';
+  if(page==='backends')page='resources';
+  if(page==='mcp-clients')page='plugins';
   const registered = pages.find((item) => item.id === page);
   let scope: WorkbenchScope;
   if (registered)
@@ -231,7 +241,7 @@ export function workbenchLocation(
   else if (page === 'character-wizard') scope = 'role';
   else if (page === 'personas') scope = 'application';
   else if (page === 'groups') scope = 'group';
-  else if (page === 'chat') scope = 'application';
+  else if (page === 'chat'||page==='home') scope = 'application';
   else if (isSettingsPage(page, pages)) scope = 'settings';
   else if (!viewSection(page, pages)) scope = current?.scope ?? 'workspace';
   else
@@ -257,7 +267,7 @@ export function workbenchLocation(
 export function initialWorkbenchLocation(search: string): WorkbenchLocation {
   const params = new URLSearchParams(search);
   const page =
-    params.get('page') ?? (params.get('window') === 'settings' ? 'plugins' : 'character');
+    params.get('page') ?? (params.get('window') === 'settings' ? 'general' : params.has('persona')?'character':'home');
   return workbenchLocation(
     page,
     [],

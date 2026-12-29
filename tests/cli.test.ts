@@ -24,12 +24,18 @@ test('CLI uses the shared conversation and task state and cannot call workbench 
   const http = await serve(app, { webRoot: app.project });
   t.after(() => http.close());
   const url = 'http://127.0.0.1:' + http.port;
-  await writeFile(join(app.runtime, 'connection.json'), JSON.stringify({ url, token: http.token }));
+  await writeFile(join(app.runtime, 'cli-owner.json'), JSON.stringify({ url, token: http.ownerToken }));
   const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath,
     ['--import', 'tsx', 'apps/cli/main.ts', '--data-dir', app.runtime, '--json', ...args],
     { cwd: app.project, windowsHide: true },
   )).stdout);
   assert.equal((await cli('doctor')).backend, 'ready');
+  await app.plugins.enable('backup');
+  assert.equal(typeof (await cli('backup','status')).busy,'boolean');
+  assert.match((await cli('knowledge','import','--help')).help,/--folder/);
+  const commands=await cli('commands');
+  assert(commands.find((c:any)=>c.id==='knowledge search').inputSchema.properties.strategy);
+  assert(!commands.some((c:any)=>c.operation==='credentials.save'));
   assert.equal((await cli('update', 'status')).supported, false);
   assert.equal((await cli('knowledge', 'pipeline', 'show')).policy.format, 'echo-ingestion-v1');
   assert((await cli('commands')).some((c: any) => c.id === 'knowledge.pipeline.status'));
@@ -62,7 +68,7 @@ test('CLI uses the shared conversation and task state and cannot call workbench 
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method }),
   });
-  const token = { Authorization: 'Bearer ' + http.token };
+  const token = { Authorization: 'Bearer ' + http.ownerToken };
   assert.equal((await post('doctor')).status, 401);
   assert.equal((await post('doctor', { ...token, Origin: url })).status, 403);
   const forbidden = await post('system.bootstrap', token);

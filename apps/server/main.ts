@@ -49,6 +49,9 @@ const http = await serve(app, {
   webRoot: process.env.ECHO_WEB_ROOT ?? join(project, 'dist', 'web'),
   port: Number(process.env.ECHO_PORT ?? 0),
 });
+const endpoint = {url:'http://127.0.0.1:'+http.port,pid:process.pid};
+await writeFile(join(runtime,'cli-endpoint.json'),JSON.stringify(endpoint),{mode:0o600});
+await writeFile(join(runtime,'cli-owner.json'),JSON.stringify({...endpoint,token:http.ownerToken}),{mode:0o600});
 await writeFile(
   join(runtime, 'connection.json'),
   JSON.stringify({ url: `http://127.0.0.1:${http.port}`, token: http.token, pid: process.pid }),
@@ -61,7 +64,7 @@ async function close() {
   closing = true;
   await http.close();
   await app.close();
-  await unlink(join(runtime, 'connection.json')).catch(() => {});
+  for(const file of ['connection.json','cli-owner.json','cli-endpoint.json']) await unlink(join(runtime,file)).catch(()=>{});
   lock.release();
   process.exit(0);
 }
@@ -70,7 +73,7 @@ app.registry.register({
   description: '结束未通过验收的更新试运行',
   owner: 'launcher',
   permission: 'system.write',
-  mcp: false,
+  agentTool: false,
   input: z.object({ id: z.string().uuid() }),
   output: z.object({ accepted: z.boolean() }),
   run: ({ id }) => {
@@ -84,7 +87,7 @@ app.registry.register({
   description: '关闭此 Echo 核心',
   owner: 'launcher',
   permission: 'system.write',
-  mcp: false,
+  agentTool: false,
   input: z.object({}),
   output: z.object({ accepted: z.boolean() }),
   run: () => {

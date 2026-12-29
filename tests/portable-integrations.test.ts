@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { conversation, setup, temporary } from './helpers.ts';
+import { setup, temporary } from './helpers.ts';
 import { packPlugin } from '../packages/kernel/plugin-package.ts';
 import { internal } from '../packages/kernel/registry.ts';
-import { allowedWebsite } from '../plugins/browser-use/index.ts';
-import { approvedApplications,computerPlugin } from '../plugins/computer-use/index.ts';
 
 test('portable restore keeps configured schedules and validated packages at their new location', async (t) => {
   const app = await setup(t),
@@ -101,7 +99,7 @@ test('Zotero uses the scope bound to the local server and separates writes from 
     items: 1,
     collections: 1,
   });
-  const caller = { kind: 'mcp' as const, permissions: new Set(['zotero.read']) };
+  const caller = { kind: 'agent' as const, permissions: new Set(['zotero.read']) };
   const rows = (await app.registry.call('zotero.search', { query: 'example' }, caller)) as any[];
   assert.equal(rows[0].title, 'Example');
   assert.equal(rows[0].uri, 'zotero://select/library/items/23456789');
@@ -114,47 +112,4 @@ test('Zotero uses the scope bound to the local server and separates writes from 
   );
   assert.equal(calls.length, 3);
 });
-test('desktop control snapshots are single-use, scoped to a conversation, and closed on disable', {skip:process.platform!=='win32'}, async t=>{
-  const app=await setup(t);const calls:string[]=[];
-  app.plugins.plugins.set('computer-use',computerPlugin(app.store,'','',()=>({call:async(method)=>{calls.push(method);return method==='desktop.inspect'?{controls:[{index:0,name:'Example'}]}:{completed:true};},close:async()=>{calls.push('close');}})));
-  app.store.set('computer-use.config',{applications:String.raw`C:\Apps\Reader.exe`});
-  await app.plugins.enable('computer-use');
-  for(const id of ['a','b'])conversation(app,{id,kind:'worker'});
-  const c={kind:'mcp' as const,personaId:'companion',conversationId:'a',permissions:new Set(['computer-use.read','computer-use.interact'])};
-  const view=await app.registry.call('computer-use.inspect',{},c) as any;
-  const cmd={action:'invoke',snapshot:view.snapshot,index:0};
-  await assert.rejects(app.registry.call('computer-use.act',cmd,{...c,conversationId:'b'}));
-  await app.registry.call('computer-use.act',cmd,c);
-  await assert.rejects(app.registry.call('computer-use.act',cmd,c));
-  await app.plugins.disable('computer-use');
-  assert.deepEqual(calls,['desktop.inspect','desktop.act','close']);
-});
-
-test('browser and desktop scopes reject unrelated origins and paths before starting a driver', async (t) => {
-  assert.equal(allowedWebsite('https://example.org/articles', 'https://example.org'), true);
-  for (const url of [
-    'http://example.org/',
-    'https://example.org.invalid',
-    'https://x@example.org',
-    'file:///a',
-    'https://127.0.0.1',
-  ])
-    assert.equal(allowedWebsite(url, 'https://example.org'), false);
-  assert.deepEqual(approvedApplications('C:\\Apps\\Reader.exe\nC:\\Windows\\cmd.exe\nReader.exe'), [
-    'c:\\apps\\reader.exe',
-  ]);
-  const app = await setup(t);
-  for (const id of ['browser-use', 'computer-use']) await app.plugins.enable(id);
-  conversation(app,{id:'fixture',kind:'worker'});
-  const caller = {
-    kind: 'mcp' as const,
-    personaId:'companion',
-    permissions: new Set(['browser-use.read', 'computer-use.read']),
-    conversationId: 'fixture',
-  };
-  await assert.rejects(
-    app.registry.call('browser-use.open', { url: 'https://example.org' }, caller),
-    /授权/,
-  );
-  await assert.rejects(app.registry.call('computer-use.inspect', {}, caller), /选择/);
-});
+test('retired desktop drivers are not registered in new installs',async t=>{const app=await setup(t,[]);for(const id of ['browser-use','computer-use'])assert(!app.plugins.plugins.has(id));});

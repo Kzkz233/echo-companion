@@ -21,7 +21,7 @@ export function installRolePreferences(ctx: PluginContext, characters: Character
     invariant(persona,'persona_missing','伙伴不存在。');
     return persona;
   }
-  ctx.registry.register({ owner:'persona', name:'persona.expression', permission:'persona.expression.write', mcp:true, roleOnly:true, mainOnly:true,
+  ctx.registry.register({ owner:'persona', name:'persona.expression', permission:'persona.expression.write', agentTool:true, roleOnly:true, mainOnly:true,
     description:'持久修改本伙伴一个渠道的表达偏好。channel 使用 role.capabilities 返回的渠道 ID，或 chat、external（QQ）、bubble。仅当用户要求以后沿用时保存。',
     input:z.object({channel:id,text:z.string().trim().max(600),expected:z.string().optional()}), output:z.unknown(),
     run: async ({channel,text,expected}, caller, signal) => {
@@ -51,7 +51,7 @@ export function installRolePreferences(ctx: PluginContext, characters: Character
     invariant(persona.prompt === value.before || persona.prompt === value.after, 'revision_conflict','人设已变化，请重新核对。');
     return persona;
   };
-  ctx.registry.register({owner:'persona',name:'persona.proposeIdentity',permission:identityGrant,mcp:true,roleOnly:true,mainOnly:true,
+  ctx.registry.register({owner:'persona',name:'persona.proposeIdentity',permission:identityGrant,agentTool:true,roleOnly:true,mainOnly:true,
     description:'提议修改本伙伴长期人设，用户核对原文和建议后生效。',
     input:z.object({text:z.string().trim().min(1).max(30000)}),output:z.unknown(),
     run: async ({text}, caller: Caller, signal) => {

@@ -1,4 +1,8 @@
 import { modelDisplayName } from '../../../packages/contracts/model-services.ts';
+import { useState } from 'react';
+import { useApp } from './workbench-context.ts';
+import { QuickModel } from './quick-model.tsx';
+import { ModelDialog } from './model-dialog.tsx';
 import { ModelChoice } from './model-choice.tsx';
 import { ReasoningSelect } from './reasoning-select.tsx';
 import { modelEligible } from './model-eligibility.ts';
@@ -16,6 +20,9 @@ export function DelegationExecutors({
   mainProfileId: string;
   onChange: (patch: any) => void;
 }) {
+  const app=useApp();
+  const [adding,open]=useState(false),[dirty,mark]=useState(false),[busy,working]=useState(false);
+  const [registered,remember]=useState('');
   const models = data.profiles.filter((p: any) => modelEligible(p, { executor: true }));
   const ids: string[] = policy.allowedProfileIds ?? [];
   const allowed = models.filter((p: any) => p.id === mainProfileId || ids.includes(p.id));
@@ -57,7 +64,7 @@ export function DelegationExecutors({
             (p: any) => p.id === mainProfileId || ids.includes(p.id),
           );
           return (
-            <details key={group.id}>
+            <details key={group.id} open={registered && candidates.some((p:any)=>p.id===registered) ? true : undefined}>
               <summary>
                 {t(group.label)} · {granted.length}/{candidates.length}
               </summary>
@@ -101,6 +108,13 @@ export function DelegationExecutors({
             </label>
           ))}
       </fieldset>
+      <button className="text-button" type="button" onClick={()=>{mark(false);open(true)}}>＋ {t('连接其他模型')}</button>
+      {adding && <ModelDialog title={t('连接其他模型')} dirty={dirty} busy={busy} onClose={()=>open(false)}>
+        <p className="muted">{t('连接后请勾选允许此伙伴使用的模型。')}</p>
+        <QuickModel preferredConnection={models.find((m:any)=>m.id===mainProfileId)?.connectionId}
+          onBusy={working} onDirty={mark} localRuntime={data.plugins.some((p:any)=>p.id==='local-models'&&p.enabled)}
+          onReady={async id=>{await app.refresh();remember(id);open(false)}} />
+      </ModelDialog>}
       <details className="setup-capability"><summary>{t('子任务默认思考强度')}</summary><ReasoningSelect
         label="子任务默认思考强度"
         value={policy.defaultReasoning ?? 'inherit'}

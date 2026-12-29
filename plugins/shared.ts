@@ -7,7 +7,7 @@ export function operations(ctx: PluginContext, owner: string) {
     input: z.ZodType,
     permission: string,
     run: (v: any, signal: AbortSignal, caller: Caller) => unknown | Promise<unknown>,
-    mcp = true,
+    agentTool = true,
     shortQuery?: import('../packages/orchestration/coordinator.ts').ShortQuery,
   ) =>
     ctx.registry.register({
@@ -17,7 +17,7 @@ export function operations(ctx: PluginContext, owner: string) {
       input,
       output: z.unknown(),
       permission,
-      mcp, shortQuery,
+      agentTool, shortQuery,
       run: (v, c, s) => run(v, s, c),
     });
 }

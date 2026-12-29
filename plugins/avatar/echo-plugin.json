@@ -22,6 +22,11 @@
       "pathMode": "directory"
     },
     {
+      "key": "enabled",
+      "label": "显示桌宠",
+      "type": "boolean"
+    },
+    {
       "key": "corner",
       "label": "Corner",
       "type": "select",
@@ -33,11 +38,6 @@
         "left": "左下角",
         "right": "右下角"
       }
-    },
-    {
-      "key": "enabled",
-      "label": "显示桌宠",
-      "type": "boolean"
     },
     {
       "key": "scale",
@@ -74,6 +74,7 @@
   "apiVersion": 1,
   "package": "@echo/avatar",
   "characterSettings": {
+    "optionsLabel": "显示与动画参数",
     "section": "appearance",
     "title": "外观与桌宠",
     "order": 10,

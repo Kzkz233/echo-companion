@@ -32,7 +32,7 @@ test('Review hands registered target acknowledgements to the parent separately f
   fake.responder = async request => {
     if (request.principal?.conversationId === role.mainConversationId) return submitFixtureReplies(request, 'Report');
     const job = app.reviews.jobs()[0];
-    const caller = { kind: 'mcp' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
+    const caller = { kind: 'agent' as const, ...request.principal!, permissions: new Set(['review.read', 'review.write']) };
     const call = (name: string, value: unknown) => app.registry.call(name, value, caller);
     while (app.reviews.jobs()[0].nextPacket < job.packets.length) {
       const packet = await call('review.readMaterial', { jobId: job.id }) as any;
@@ -104,7 +104,7 @@ for (const mode of ['correct','withdraw'] as const) test('Review repairs only an
     if (request.principal?.conversationId === role.mainConversationId) return submitFixtureReplies(request,'Fixture report');
     workerTurns++;
     const job = jobNow();
-    const caller = {kind:'mcp' as const,...request.principal!,permissions:echoToolPermissions(app.store,false,
+    const caller = {kind:'agent' as const,...request.principal!,permissions:echoToolPermissions(app.store,false,
       request.principal,app.plugins.characterPermissions())};
     const call = (name:string, args:Record<string,unknown>) => app.registry.call(name,{jobId:job.id,...args},caller);
     const sources = job.packets[0].sources;

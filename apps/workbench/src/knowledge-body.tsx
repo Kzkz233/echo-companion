@@ -83,9 +83,6 @@ export default function KnowledgeBody({ document, onOpenEntry, showOriginal = fa
   );
   return (
     <>
-      <button className="text-button markdown-toggle" onClick={() => setRaw(!raw)}>
-        {raw ? t('Markdown preview') : t('Markdown source')}
-      </button>
       {document.assessment?.state === 'empty' && <p className="muted">{document.assessment.reason === 'no_audio' ? t('原件没有音轨') : t('未检测到可转录语音')}{' · '}{t('原件仍可播放和检索')}</p>}
       {document.assessment?.state === 'needs_review' && <p className="muted">{t('部分转录待核对，可疑文字未纳入检索')}</p>}
       {!document.content.trim() && /^(audio|video)\//.test(document.original?.mediaType ?? '') && asset(`echo-asset:${document.original.hash}`, document.original.name)}
@@ -166,6 +163,9 @@ export default function KnowledgeBody({ document, onOpenEntry, showOriginal = fa
           </Markdown>
         </div>
       )}
+      <button className="text-button markdown-toggle" onClick={() => setRaw(!raw)}>
+        {raw ? t('Markdown preview') : t('Markdown source')}
+      </button>
     </>
   );
 }

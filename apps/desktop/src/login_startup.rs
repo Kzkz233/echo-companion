@@ -21,7 +21,7 @@ mod registry {
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVALS: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    const NAME: &str = "Echo Agent";
+    const NAME: &str = "Echo Companion";
 
     fn quote(path: &Path) -> Result<String> {
         let path = path

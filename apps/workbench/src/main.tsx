@@ -1,3 +1,7 @@
+import {companionStatus} from './companion-activity.ts';
+import {CompanionSheet,type QuickChoice} from './companion-sheet.tsx';
+import {NotificationCenter} from './notification-center.tsx';
+import {Overview,WorkerSettings} from './overview.tsx';
 import { revealSetting } from './settings-locator.ts';
 import { PageHeader, PageTabs, RoleHeaderActions, HeaderStatus } from './page-header.tsx';
 import { SettingsFields } from './settings-fields.tsx';
@@ -10,7 +14,9 @@ import { CharacterLibrary } from './character-library.tsx';
 import { FailurePanel } from './task-failure.tsx';
 import { ReviewResume } from './review-resume.tsx';
 import { TaskModelDetails } from './task-model-details.tsx';
-import { GeneralSettings } from './general-settings.tsx';
+import { NetworkSettingsPage } from './general-settings.tsx';
+import { AppAccess } from './app-access.tsx';
+import { ApplicationTools } from './application-tools.tsx';
 import { StorageSettings, PluginPackageInstaller } from './core-settings.tsx';
 import { UpdatesView, confirmDesktopReady } from './updates-view.tsx';
 import { type ObservationConfig } from '../../../packages/contracts/index.ts';
@@ -23,8 +29,7 @@ import {
   useLayoutEffect,
   useCallback,
   useRef,
-  createContext,
-  useContext,
+
   lazy,
   Suspense,
 } from 'react';
@@ -49,15 +54,17 @@ import { AutomationView } from './automation-view.tsx';
 import { ChatView } from './chat-view.tsx';
 import { CharacterWizard } from './character-wizard.tsx';
 import { CharacterHome, GroupView } from './character-workspace.tsx';
-import { TaskWorkspace } from './task-workspace.tsx';
+import { decisionQueue, type DecisionTarget } from './decision-queue.ts';
+import { TaskHub } from './task-hub.tsx';
 import { ModelChoice } from './model-choice.tsx';
 import { PluginInferenceRoutes } from './plugin-inference-routes.tsx';
-import { QueryClients } from './query-clients.tsx';
 import { ExternalMcpView } from './external-mcp-view.tsx';
 import './character-style.css';
 import './design-system.css';
 import './window-chrome.css';
-import { Appearance, AppearanceSettings } from './appearance.tsx';
+import './companion-layout.css';
+import './reading-layout.css';
+import { AppearanceSettings, GeneralSettings, ChatPreferences } from './appearance.tsx';
 import {
   initialWorkbenchLocation,
   workbenchLocation,
@@ -90,14 +97,16 @@ const KnowledgeView = lazy(() =>
 const ChatStickView = lazy(() =>
   import('./chatstick-view.tsx').then((m) => ({ default: m.ChatStickView })),
 );
-const BackendsView = lazy(() => import('./backends-view.tsx'));
+
 const DocumentProcessing = lazy(() => import('./document-processing.tsx'));
 const PluginPage = lazy(() =>
   import('./plugin-page.tsx').then((module) => ({ default: module.PluginPage })),
 );
-const Context = createContext<any>(null);
-const useApp = () => useContext(Context);
-const navigationGroups = [...new Set(navigationSections().map((section) => section.group))];
+import { Context, useApp } from './workbench-context.ts';
+import './model-resources.css';
+import './companion-v2.css';
+import './controls.css';
+const ResourceOverview = lazy(()=>import('./resource-overview.tsx'));
 const navigationHints: Record<string, string> = {
   chat: '对话 聊天',
   personas: '人格 伙伴',
@@ -112,14 +121,20 @@ const navigationHints: Record<string, string> = {
   agenda: '日历 日程',
   mail: '邮件',
   approvals: '审批',
+  'approval-history': '处理记录',
   notifications: '通知',
-  backends: '后端 推理 路由 模型',
+  resources: '对话 伙伴 模型与资源 API',
+  'plugin-models':'ASR BGE 观察 视觉 向量 嵌入 本地 资源',
   review: '整理',
   scheduler: '调度 定时任务',
   channels: '通道 QQ',
   backup: '备份 恢复',
   plugins: '插件 设置',
-  diagnostics: '诊断 日志 MCP',
+  advanced: 'proxy',
+  'app-access': 'CLI 授权 密钥 应用访问',
+  'application-tools': '工具 授权 权限 tools permissions',
+  workers: 'Codex DeepSeek DSH ACP AGY Antigravity',
+  diagnostics: '诊断 日志',
 };
 function FieldInput({
   field,
@@ -321,7 +336,7 @@ function FieldInput({
   );
 }
 function App() {
-  usePreferences();
+  const uiPrefs=usePreferences();
   const settingsWindow = new URLSearchParams(location.search).get('window') === 'settings';
   const extensionWindow = new URLSearchParams(location.search).get('window') === 'extension';
   const [data, setData] = useState<any>(),
@@ -343,10 +358,10 @@ function App() {
     [groupSelection, setGroupSelection] = useState(''),
     [wizardRole, setWizardRole] = useState<string | undefined>(),
     [wizardTaskId, setWizardTaskId] = useState<string | undefined>(),
+    [wizardGoal,setWizardGoal] = useState(''),
     [wizardField, setWizardField] = useState(''),
     [wizardStep, setWizardStep] = useState(0),
-    [navSearch, setNavSearch] = useState(''),
-    [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+    [navSearch, setNavSearch] = useState('');
   const page = route.page;
   const editorOrigin = useRef<WorkbenchLocation>(undefined);
   const contentViewport = useRef<HTMLDivElement>(null);
@@ -358,14 +373,18 @@ function App() {
     if (!data || initialLanding.current) return;
     initialLanding.current = true;
     const params = new URLSearchParams(location.search);
-    if (
-      !settingsWindow &&
-      !params.has('page') &&
-      !params.has('persona') &&
-      !sessionStorage.getItem('echo.role') &&
-      !data.characters?.length
-    )
-      setPage('personas');
+    if(settingsWindow||extensionWindow||params.has('page')||params.has('persona'))return;
+    if(!data.characters?.length){setPage('personas');return}
+    const landing=data.preferences?.landing;
+    if(landing==='last'||landing==='chat'){
+      try {
+        const last=JSON.parse(localStorage.getItem('echo.last-workspace')??'{}');
+        const page=landing==='chat'?'character':last.page;
+        const id=data.personas.find((p:Persona)=>p.id===last.role)?.id??data.personas[0]?.id;
+        if(page==='character'&&id){setRoleSelection(id);setPage('character',{roleId:id});}
+        else if(['knowledge','agenda','mail','task-hub','groups'].includes(page))setPage(page,{workspace:true});
+      }catch{}
+    }
   }, [data]);
   const pages = data?.frontend?.pages ?? [];
   const extensionPage = pages.find((entry: any) => entry.id === page);
@@ -402,7 +421,25 @@ function App() {
     newRole ??
     data?.personas.find((p: Persona) => p.id === (activeLocation.personaId ?? roleSelection)) ??
     data?.personas[0];
-  const unread = usePageBadges(connected, page, roleSection ? role?.id : undefined);
+  const [heading,bindHeading]=useState<HTMLDivElement|null>(null);
+  const integrated=!settingsWindow&&!extensionWindow&&!roleSection&&(
+    ['mail','task-hub'].includes(page)||['knowledge','agenda'].includes(viewSection(page)?.id??''));
+  const [quick,quickEdit]=useState<QuickChoice>();
+  const [center, selectCenter] = useState<string>();
+  const [focusDecision, focus] = useState<DecisionTarget>();
+  const openCenter=(page?:string,target?:typeof focusDecision)=>{focus(target);selectCenter(page)};
+  const unread = usePageBadges(connected, center??page, center?undefined:roleSection ? role?.id : undefined);
+  const decisions = decisionQueue(data);
+  const waitingCount = decisions.requests.length;
+  const [, expireDecisions] = useState(0);
+  const nextExpiry = decisions.approvals.reduce((at, row) =>
+    row.state === 'pending' ? Math.min(at, Date.parse(row.expiresAt)) : at, Infinity);
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => expireDecisions(n => n + 1),
+      Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now()) + 1));
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
   const popoutPlugin = async () => {
     if (!extensionPage) return;
     const personaId = extensionPage.placement === 'character' ? role?.id : undefined;
@@ -435,27 +472,29 @@ function App() {
       sessionStorage.setItem('echo.role', selected.id);
       setPage('character', { roleId: selected.id });
     });
-  const editRole = (selected?: Persona, step = 0, taskId?: string, field = '') =>
+  const editRole = (selected?: Persona, step = 0, taskId?: string, field = '', goal='') =>
     requestNavigation(() => {
       editorOrigin.current = activeLocation;
+      setWizardGoal(goal);
       setWizardField(field);
       setWizardRole(selected?.id);
       setWizardTaskId(taskId);
       setWizardStep(step);
       setPage('character-wizard', { roleId: selected?.id ?? null });
     });
-  const showPendingInteraction = () => {
-    const interaction = data?.pendingInteractions?.[0];
-    if (!interaction) return;
-    sessionStorage.setItem('echo.chat', interaction.conversationId);
-    if (settingsWindow) void openWorkbench('chat', { conversationId: interaction.conversationId });
-    else goPage('chat', undefined, undefined, undefined, { workspace: false });
-  };
+  const showPendingInteraction=()=>openCenter(waitingCount?'approvals':'notifications');
   const closeRoleEditor = () => {
     if (editorOrigin.current) setRoute(editorOrigin.current);
     else setPage(role ? 'character' : 'personas');
   };
-  const openSettings = async (target = 'plugins', pluginId?: string, field?: string) => {
+  const openSettings = async (target = 'general', pluginId?: string, field?: string) => {
+    if(target==='backends')target='resources';
+    if (target==='plugins' && pluginId?.startsWith('external-mcp:')) target='external-tools';
+    if(settingsWindow&&isSettingsPage(target)){
+      goPage(target,pluginId);
+      if(field)requestAnimationFrame(()=>revealSetting(field));
+      return;
+    }
     try {
       localStorage.setItem(
         'echo.settings-navigation',
@@ -522,6 +561,10 @@ function App() {
     task?: { type: string; id: string; mode?: 'status' | 'edit' },
     context?: { workspace?: boolean; roleId?: string; conversationId?: string },
   ) => {
+    if (['approvals','notifications','approval-history'].includes(target)&&!extensionWindow){
+      openCenter(target);
+      return;
+    }
     if (extensionWindow && !pages.some((entry: any) => entry.id === target)) {
       if (isSettingsPage(target)) void openSettings(target, pluginId);
       else
@@ -659,6 +702,7 @@ function App() {
           if (event.type === 'request.failed') setError(event.data.message);
           if (
             [
+              'run.started',
               'run.completed',
               'characters.updated',
               'personas.updated',
@@ -666,6 +710,7 @@ function App() {
               'delegation.updated',
               'work.updated',
               'interaction.changed',
+              'approvals.updated',
               'review.updated',
               'settings.changed',
               'observation.tasks.changed',
@@ -703,20 +748,24 @@ function App() {
     };
   }, [refresh, connectionRevision]);
   useEffect(() => {
+    if(data&&!settingsWindow&&!extensionWindow&&['home','character','task-hub','knowledge','agenda','mail','groups'].includes(page))
+      localStorage.setItem('echo.last-workspace',JSON.stringify({page,role:role?.id}));
     sessionStorage.setItem('echo.page', page);
     const section = viewSection(page);
     if (section) sessionStorage.setItem('echo.sheet.' + section.id, page);
-  }, [page]);
+    if(data&&section?.id==='agenda'&&!extensionWindow&&!settingsWindow)localStorage.setItem('echo.agenda.view',page);
+  }, [page,role?.id]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if(event.defaultPrevented||document.querySelector('dialog:modal'))return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === (uiPrefs.shortcut??'k')) {
         event.preventDefault();
         navSearchInput.current?.focus();
       }
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, []);
+  }, [uiPrefs.shortcut]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 4000);
@@ -792,7 +841,17 @@ function App() {
           refresh,
           act,
           setPage: goPage,
-          openTask,
+          openTask,openRole,openCenter, decisions,quickEdit,error,heading:integrated?heading:null,
+          beginTask:(id?:string,goal='')=>requestNavigation(()=>{
+            sessionStorage.setItem('echo.global-board',JSON.stringify({tab:'rules',create:true,target:id,goal}));
+            setPage('task-hub',{workspace:true});
+          }),
+          openCompanionTask:(personaId:string,key?:string,history=false,tab?:string)=>requestNavigation(()=>{
+            sessionStorage.setItem('echo.task-view.'+personaId,JSON.stringify({selected:key,history,tab}));
+            setRoleSelection(personaId);
+            sessionStorage.setItem('echo.role',personaId);
+            setPage('automation',{roleId:personaId,workspace:false});
+          }),
           role: roleSection ? role : undefined,
           savedRole,
           openSettings,
@@ -800,114 +859,134 @@ function App() {
           editRole,
         }}
       >
-        <div className={'workbench' + (extensionWindow ? ' extension-window' : '')}>
+        <div data-page={page} className={'workbench' + (settingsWindow?' settings-shell':'') + (extensionWindow ? ' extension-window' : '')}>
           <aside className="sidebar">
-            <div className="wordmark" data-tauri-drag-region={nativeWindowChrome ? 'deep' : undefined}>
+            {settingsWindow?<div className="settings-return" data-tauri-drag-region={nativeWindowChrome?'deep':undefined}><button className="nav-item back-echo" title={t('返回 Echo')} aria-label={t('返回 Echo')} onClick={()=>requestNavigation(async()=>{
+                  if(nativeWindowChrome){
+                    const {invoke}=await import('@tauri-apps/api/core');await invoke('open_workbench');
+                    await (await import('@tauri-apps/api/window')).getCurrentWindow().close();
+                  }else if(window.opener&&!window.opener.closed){window.opener.focus();window.close()}
+                  else location.assign(location.pathname+location.hash);
+                })}><Icon name="arrow" size={16}/><span className="nav-label">{t('返回 Echo')}</span></button></div>:<div className="wordmark" data-tauri-drag-region={nativeWindowChrome ? 'deep' : undefined}>
               <BrandMark />
               <BrandWordmark />
               <span className="version">{data.version}</span>
-            </div>
+            </div>}
             {
               <div className="nav-search">
                 <Icon name="search" size={16} />
                 <input
                   ref={navSearchInput}
                   aria-label={t('查找页面')}
-                  placeholder={t('查找功能…')}
+                  placeholder={t(settingsWindow?'搜索设置':'查找')}
                   value={navSearch}
                   onChange={(e) => setNavSearch(e.target.value)}
+                  onKeyDown={e=>{
+                    if(e.key==='Escape')setNavSearch('');
+                    if(e.key==='Enter'&&navSearch.trim()&&!e.nativeEvent.isComposing)
+                      document.querySelector<HTMLButtonElement>('.setting-matches button')?.click();
+                  }}
                 />
-                <kbd>{t('⌃ K')}</kbd>
+                <kbd>{uiPrefs.shortcut==='/'?'Ctrl /':'Ctrl K'}</kbd>
               </div>
             }
             {navSearch.trim() && <div className="setting-matches">{[
-              { label:t('网络代理'), action:() => settingsWindow ? (setPage('general'), requestAnimationFrame(() => revealSetting(t('网络代理')))) : void openSettings('general',undefined,t('网络代理')) },
+              ...['字体','聊天字号','界面字号','整体缩放','增强界面对比','减少动态效果','界面语言'].map(field=>({label:t(field),action:()=>void openSettings('appearance',undefined,t(field))})),
+              {label:t('定时免打扰'),action:()=>void openSettings('chat-options')},
+              {label:t('发送消息'),action:()=>void openSettings('chat-options')},
+              {label:t('登录 Windows 后启动 Echo'),action:()=>void openSettings('general')},
+              {label:t('备份与恢复'),action:()=>void openSettings(enabled.has('backup')?'backup':'plugins','backup')},
+              ...(!settingsWindow?[{label:t('导入原件'),action:()=>requestNavigation(()=>{
+                sessionStorage.setItem('echo.knowledge.import','open');
+                if(page==='knowledge')window.dispatchEvent(new Event('echo:selection'));else setPage('knowledge',{workspace:true});
+              })}]:[]),
+              ...data.personas.flatMap((p:Persona)=>[
+                {label:p.name+' · '+t('桌宠大小'),action:()=>quickEdit({id:p.id,page:'appearance'})},
+                {label:p.name+' · '+t('对话模型')+' · '+t('改模型'),action:()=>quickEdit({id:p.id,page:'model'})},
+                {label:p.name+' · '+t('工作目录与文件权限'),action:()=>settingsWindow?void openWorkbench('character-wizard',{roleId:p.id,step:3,field:t('工作目录与文件权限')}):editRole(p,3,undefined,t('工作目录与文件权限'))},
+              ]),
+              ...data.plugins.filter((p:any)=>!p.internalComponent).map((p:any)=>({label:t(p.name)+' · '+t(p.enabled?'已启用':'未启用'),action:()=>void openSettings('plugins',p.id)})),
+              {label:t('刷新页面数据'),action:()=>void act(refresh,t('已刷新'))},
+              ...(!settingsWindow?[{label:t('外观与语言'),action:()=>void openSettings('appearance')}]:[]),
+              {label:t('通知中心'),action:()=>openCenter('notifications')},
+              {label:t('操作审批'),action:()=>openCenter('approvals')},
+              ...(!settingsWindow ? [
+                {label:t('工作端自动启动'),action:()=>void openSettings('workers')},
+                {label:t('默认对话模型'),action:()=>void openSettings('resources')},
+                {label:t('插件模型'),action:()=>void openSettings('plugin-models')},
+                {label:t('网络代理'),action:()=>void openSettings('advanced')},
+                {label:t('应用工具'),action:()=>void openSettings('application-tools')},
+              ] : []),
               ...(role && data.characters.some((c: any) => c.id === role.id) ? [
                 {label:t('压缩触发上限（tokens）'), step:3},
-                {label:t('伙伴可用工具'), field:t('搜索插件或工具'), step:8},
                 ...((data.plugins.some((p: any) => p.id === 'observation' && p.enabled) ) ? [{label:t('观察白名单'),field:t('允许观察的来源'),step:4}] : []),
               ].map(entry => ({ label:entry.label, action:() => settingsWindow ? void openWorkbench('character-wizard',{roleId:role.id,step:entry.step,field:entry.field ?? entry.label}) : editRole(role,entry.step,undefined,entry.field ?? entry.label) })) : []),
-            ].filter(entry => entry.label.toLowerCase().includes(navSearch.trim().toLowerCase())).map(entry => <button className="text-button" key={entry.label} onClick={() => { setNavSearch(''); entry.action(); }}>{entry.label}</button>)}</div>}
+            ].filter(entry => entry.label.toLowerCase().includes(navSearch.trim().toLowerCase())).slice(0,18).map((entry,i) => <button className="text-button" key={i+entry.label} onClick={() => { setNavSearch(''); entry.action(); }}>{entry.label}</button>)}</div>}
             {settingsWindow ? (
-              <nav aria-label={t('主导航')}>
-                {navigationGroups.map((group) => {
-                  const entries = sections
-                    .filter(
-                      (section) => section.group === group && settingsSections.has(section.id),
-                    )
-                    .map((section) => {
-                      const views = section.views.filter(
-                        (v) => isSettingsPage(v.id) && (coreViews.has(v.id) || enabled.has(v.id)),
-                      );
-                      const query = navSearch.toLowerCase();
-                      const matches = views.filter((v) =>
-                        (t(v.text) + ' ' + v.text + ' ' + navigationHints[v.id])
-                          .toLowerCase()
-                          .includes(query),
-                      );
-                      const rootMatch = (t(section.text) + ' ' + section.text)
-                        .toLowerCase()
-                        .includes(query);
-                      return {
-                        ...section,
-                        views,
-                        target: navSearch ? matches[0]?.id : undefined,
-                        visible:
-                          views.length > 0 && (!navSearch || rootMatch || matches.length > 0),
-                      };
-                    })
-                    .filter((section) => section.visible);
-                  if (!entries.length) return null;
-                  const closed = collapsed[group] && !navSearch;
+              <nav className="settings-rail" aria-label={t('主导航')}>
+                {sections.filter(section => settingsSections.has(section.id)).map(section => {
+                  const views = section.views.filter(v => isSettingsPage(v.id) && (coreViews.has(v.id) || enabled.has(v.id)));
+                  if (!views.length) return null;
+                  const query = navSearch.trim().toLowerCase();
+                  const match = (text:string) => (t(text)+' '+text).toLowerCase().includes(query);
+                  const found = query && views.find(v => match(v.text) || (navigationHints[v.id] ?? '').toLowerCase().includes(query));
+                  if (query && !found && !match(section.text)) return null;
+                  const active = views.some(v=>v.id===page);
+                  const remembered = sessionStorage.getItem('echo.sheet.'+section.id);
+                  const target = found ? found.id : active ? page : views.find(v=>v.id===remembered)?.id ?? views[0].id;
                   return (
-                    <div className="nav-group" key={group}>
-                      <button
-                        className="nav-group-label"
-                        aria-expanded={!closed}
-                        onClick={() => setCollapsed((c) => ({ ...c, [group]: !c[group] }))}
-                      >
-                        {t(group)}
-                        <Icon name="chevron" size={12} className={closed ? '' : 'expanded'} />
-                      </button>
-                      {!closed &&
-                        entries.map((section) => {
-                          const active = section.views.some((v) => v.id === page),
-                            remembered = sessionStorage.getItem('echo.sheet.' + section.id);
-                          const target =
-                            section.id === 'personas' && enabled.has('personas')
-                              ? 'personas'
-                              : section.id === 'automation' && !navSearch
-                                ? 'automation'
-                                : (section.target ??
-                                  (active
-                                    ? page
-                                    : (section.views.find((v) => v.id === remembered)?.id ??
-                                      section.views[0].id)));
-                          return (
-                            <button
-                              key={section.id}
-                              data-section={section.id}
-                              aria-label={t(section.text)}
-                              title={t(section.text)}
-                              aria-current={active ? 'page' : undefined}
-                              className={active ? 'nav-item selected' : 'nav-item'}
-                              onClick={() => {
-                                goPage(target);
-                                setNavSearch('');
-                              }}
-                            >
-                              <Icon name={section.icon} />
-                              <span className="nav-label">{t(section.text)}</span>
-                              {active && <span className="nav-active-dot" />}
-                            </button>
-                          );
-                        })}
-                    </div>
+                    <div className="settings-link" key={section.id}>
+                    {!query&&['resources','system'].includes(section.id)&&<div className="rail-caption">{t(section.id==='resources'?'模型与能力':'系统')}</div>}
+                    <button data-section={section.id}
+                      aria-label={t(section.text)} title={t(section.text)}
+                      aria-current={active ? 'page' : undefined}
+                      className={active ? 'nav-item selected' : 'nav-item'}
+                      onClick={() => { goPage(target); setNavSearch(''); }}>
+                      <Icon name={section.icon} />
+                      <span className="nav-label">{t(section.text)}</span>
+                      {active && <span className="nav-active-dot" />}
+                    </button></div>
                   );
                 })}
               </nav>
             ) : (
-              <nav aria-label={t('伙伴与群聊')} className="character-navigation">
+              <>
+              <nav aria-label={t('主导航')} className="character-navigation">
+                {sections
+                  .filter(
+                    (section) =>
+                      section.id!=='activity' && (section.id==='home'||workspaceSections.has(section.id)) &&
+                      (!navSearch ||
+                        (section.text + ' ' + t(section.text)+' '+section.views.map(v=>t(v.text)+' '+(navigationHints[v.id]??'')).join(' '))
+                          .toLowerCase()
+                          .includes(navSearch.trim().toLowerCase())),
+                  )
+                  .map((section) => {
+                    const views = section.views.filter(
+                      (view) => coreViews.has(view.id) || enabled.has(view.id),
+                    );
+                    if (!views.length) return null;
+                    const searched=navSearch.trim()&&views.find(v=>(t(v.text)+' '+(navigationHints[v.id]??'')).toLowerCase().includes(navSearch.trim().toLowerCase()));
+                    const first=(searched?searched.id:undefined) ?? (section.id==='agenda'?views.find(v=>v.id===localStorage.getItem('echo.agenda.view'))?.id:undefined) ?? views[0].id;
+                    const active = (workspaceScope || page==='home') && views.some((view) => view.id === page);
+                    return (
+                      <button
+                        key={section.id}
+                        data-section={section.id}
+                        aria-label={t(section.text)}
+                        title={t(section.text)}
+                        aria-current={active ? 'page' : undefined}
+                        className={'nav-item ' + (active ? 'selected' : '')}
+                        onClick={() =>
+                          goPage(first, undefined, undefined, undefined, { workspace: true })
+                        }
+                      >
+                        <Icon name={section.icon} />
+                        <span>{t(section.text)}</span>
+                        <UnreadDot count={unread(views.map((view) => view.id))} />
+                      </button>
+                    );
+                  })}
                 <div className="nav-group-label">
                   <button className="text-button" onClick={() => goPage('personas')}>
                     {t('我的伙伴')}
@@ -942,16 +1021,10 @@ function App() {
                       <CharacterPortrait className="role-initial" persona={persona} />
                       <span className="nav-role-copy">
                         <strong>{persona.name}</strong>
-                        <small>
-                          {t(
-                            data.characterActivities?.[persona.id]?.enabled === false
-                              ? '已停用'
-                              : '已启用',
-                          )}
-                        </small>
+                        <small>{t(companionStatus(data,persona.id,decisions).label)}</small>
                       </span>
                       <UnreadDot
-                        count={unread(['character', 'character-session', 'automation'], persona.id)}
+                        count={unread(['character'], persona.id)}
                       />
                     </button>
                   ))}
@@ -996,63 +1069,34 @@ function App() {
                       ))}
                   </>
                 )}
-                <div className="nav-group-label">
-                  <span>{t('工作台')}</span>
-                </div>
-                {sections
-                  .filter(
-                    (section) =>
-                      workspaceSections.has(section.id) &&
-                      (!navSearch ||
-                        (section.text + ' ' + t(section.text))
-                          .toLowerCase()
-                          .includes(navSearch.trim().toLowerCase())),
-                  )
-                  .map((section) => {
-                    const views = section.views.filter(
-                      (view) => coreViews.has(view.id) || enabled.has(view.id),
-                    );
-                    if (!views.length) return null;
-                    const active = workspaceScope && views.some((view) => view.id === page);
-                    return (
-                      <button
-                        key={section.id}
-                        data-section={section.id}
-                        aria-label={t(section.text)}
-                        title={t(section.text)}
-                        className={'nav-item ' + (active ? 'selected' : '')}
-                        onClick={() =>
-                          goPage(views[0].id, undefined, undefined, undefined, { workspace: true })
-                        }
-                      >
-                        <Icon name={section.icon} />
-                        <span>{t(section.text)}</span>
-                        <UnreadDot count={unread(views.map((view) => view.id))} />
-                      </button>
-                    );
-                  })}
-                <div className="sidebar-settings">
+              </nav>
+              <div className="sidebar-settings">
                   <button className="nav-item" aria-label={t('设置')} title={t('设置')} onClick={() => void openSettings()}>
                     <Icon name="settings" />
                     <span className="nav-label">{t('设置')}</span>
                   </button>
-                </div>
-              </nav>
+              </div>
+              </>
             )}
-            <div className="sidebar-bottom">
+            {!connected&&<div className="sidebar-bottom" role="status">
               <span className={'status-dot ' + (connected ? '' : 'offline')} />
               {connected ? t('已连接本机') : t('正在重新连接')}
               <span className="footer-version">
-                {t('v')}
+                {/^\d/.test(data.version)?t('v'):''}
                 {data.version}
               </span>
-            </div>
+            </div>}
           </aside>
+          {quick&&<CompanionSheet choice={quick} close={()=>quickEdit(undefined)}/>}
+          {center && <NotificationCenter data={data} act={act} page={center} focus={focusDecision} select={openCenter}
+            unread={unread(['notifications'])} pending={waitingCount} onClose={()=>openCenter(undefined)} />}
           <main>
             <PageHeader
               brand={extensionWindow}
-              status={<HeaderStatus working={pending > 0}
-                interactions={data.pendingInteractions?.length ?? 0} openPending={showPendingInteraction} />}
+              inlineTabs={integrated&&viewSection(page)?.id==='agenda'}
+              today={page==='home'} bindHeading={integrated?bindHeading:undefined}
+              portrait={roleSection&&role?<CharacterPortrait persona={role} className="bar-portrait"/>:null}
+              status={roleSection&&role?<small className="bar-presence">{t(companionStatus(data,role.id,decisions).label)}</small>:null}
               role={!extensionWindow && !settingsWindow && roleSection && !!role}
               scope={
                 !extensionWindow && !settingsWindow && activeLocation.scope === 'role'
@@ -1064,7 +1108,7 @@ function App() {
                   ? wizardRole
                     ? (data.personas.find((p: Persona) => p.id === wizardRole)?.name ?? '伙伴配置')
                     : '添加伙伴'
-                  : settingsWindow || workspaceScope || page === 'personas'
+                  : settingsWindow || workspaceScope || page === 'personas'||page==='home'
                     ? (viewSection(page)?.text ?? '设置')
                     : page === 'groups'
                       ? '群聊'
@@ -1073,16 +1117,20 @@ function App() {
               tabs={
                 <>
                   {!extensionWindow && !settingsWindow && roleSection && role && (
-                    <PageTabs
+                    page==='character-session'?<div className="partner-return">
+                      <button className="board-back" onClick={()=>goPage('character',undefined,undefined,undefined,{roleId:role.id})}>
+                        <Icon name="arrow" size={15}/>{t('返回聊天')}
+                      </button><span>{t('后台工作会话')}</span>
+                    </div>:<PageTabs
                       label="伙伴能力"
                       prefix="role"
                       controls={'view-' + page}
                       selected={page === 'delegation' ? 'automation' : page}
                       items={[
                         { id: 'character', text: '聊天', owner: 'persona' },
-                        { id: 'character-session', text: '后台工作会话', owner: 'persona' },
-                        { id: 'memory', text: '伙伴资料', owner: 'persona' },
+
                         { id: 'automation', text: '任务', owner: 'persona' },
+                        { id:'memory',text:'记忆',owner:'memory' },
                         ...pages
                           .filter((entry: any) => entry.placement === 'character')
                           .map((entry: any) => ({
@@ -1123,7 +1171,7 @@ function App() {
                     />
                   )}
                   {!extensionWindow &&
-                    (settingsWindow || workspaceScope) &&
+                    (settingsWindow || workspaceScope) && page!=='task-hub' &&
                     (() => {
                       const views =
                         viewSection(page)?.views.filter(
@@ -1140,7 +1188,7 @@ function App() {
                           <PageTabs
                             items={views.map((view) => ({
                               ...view,
-                              badge: <UnreadDot count={unread([view.id])} />,
+                              badge: <UnreadDot count={view.id === 'approvals' ? waitingCount : unread([view.id])} />,
                             }))}
                             selected={page}
                             controls={'view-' + page}
@@ -1152,39 +1200,20 @@ function App() {
                     })()}
                 </>
               }
-              actions={
-                !extensionWindow && roleSection && role ? (
-                  <RoleHeaderActions
-                    configure={() => editRole(role)}
-                  />
-                ) : (
-                  <>
-                    <Appearance />
-                    <span className="local-badge">
-                      <span className={'status-dot ' + (connected ? '' : 'offline')} />
-                      <span className="connection-label" data-label={t('本机已连接')}>
-                        <span>{connected ? t('本机已连接') : t('连接中')}</span>
-                      </span>
-                    </span>
-                    <button
-                      className="icon-button page-refresh"
-                      title={t('刷新页面数据')}
-                      aria-label={t('刷新页面数据')}
-                      disabled={pending > 0}
-                      onClick={() => act(refresh, t('已刷新'))}
-                    >
-                      <Icon name="review" size={16} />
-                    </button>
-                  </>
-                )
-              }
+              actions={<>
+                {!extensionWindow && !settingsWindow && roleSection && role &&
+                  <RoleHeaderActions configure={()=>quickEdit({id:role.id})}/>
+                }
+                {!extensionWindow && !settingsWindow && <HeaderStatus interactions={waitingCount}
+                  unread={unread(['notifications'])} openPending={showPendingInteraction} />}
+              </>}
             />
             <div
               ref={contentViewport}
               id={'view-' + page}
-              role={roleSection ? 'tabpanel' : undefined}
+              role={roleSection && page!=='character-session' ? 'tabpanel' : undefined}
               aria-labelledby={
-                roleSection ? 'role-' + (page === 'delegation' ? 'automation' : page) : undefined
+                roleSection && page!=='character-session' ? 'role-' + (page === 'delegation' ? 'automation' : page) : undefined
               }
               className={
                 'page-content ' +
@@ -1240,7 +1269,7 @@ function App() {
                   <CharacterWizard
                     {...{ data, act, openSettings, openTask }}
                     key={[wizardRole,wizardStep,wizardTaskId,wizardField].join(':')} initialField={wizardField} initialStep={wizardStep}
-                    initialTaskId={wizardTaskId}
+                    initialTaskId={wizardTaskId} initialGoal={wizardGoal}
                     personaId={wizardRole}
                     onClose={closeRoleEditor}
                     onComplete={(value: any) => {
@@ -1261,6 +1290,8 @@ function App() {
                   ) : (
                     <Button onClick={() => editRole()}>{t('添加伙伴')}</Button>
                   )
+                ) : page === 'task-hub' ? (
+                  <TaskHub/>
                 ) : page === 'groups' ? (
                   <GroupView
                     {...{ data, act }}
@@ -1269,12 +1300,7 @@ function App() {
                     setPage={goPage}
                   />
                 ) : (page === 'delegation' || (page === 'automation' && roleSection)) && role ? (
-                  <TaskWorkspace
-                    {...{ data, act, openTask }}
-                    personaId={role.id}
-                    setPage={goPage}
-                    configureRole={(taskId?: string) => editRole(role, 4, taskId)}
-                  />
+                  <TaskHub key={role.id} personaId={role.id}/>
                 ) : ['files', 'assets'].includes(page) ? (
                   <ArchiveView {...{ page, data, act }} />
                 ) : page === 'reflections' ? (
@@ -1305,15 +1331,25 @@ function App() {
                 ) : page === 'memory' ? (
                   <Memories />
                 ) : page === 'general' ? (
-                  <GeneralSettings connections={data.connections} />
+                  <GeneralSettings />
+                ) : page==='chat-options' ? (<ChatPreferences/>
+                ) : page==='storage' ? (<div className="preference-sheet">
+                  <h1>{t('存储位置')}</h1><StorageSettings act={act}/>
+                  {!enabled.has('backup')&&<Button secondary onClick={()=>goPage('plugins','backup')}>{t('设置备份插件')}</Button>}
+                </div>
                 ) : page === 'appearance' ? (
                   <AppearanceSettings />
-                ) : page === 'backends' ? (
-                  <Backends />
-                ) : page === 'executors' ? (
-                  <ExecutorsView />
-                ) : page === 'mcp-clients' ? (
-                  <QueryClients data={data} />
+                ) : page === 'home' ? (<Overview/>
+                ) : page === 'workers' ? (<WorkerSettings/>
+                ) : page === 'advanced' ? (
+                  <NetworkSettingsPage connections={data.connections} />
+                ) : page === 'app-access' ? (<AppAccess/>
+                ) : page === 'application-tools' ? (
+                  <ApplicationTools personas={data.personas} catalog={data.toolCatalog} policy={data.toolPolicy} plugins={data.plugins}/>
+                ) : page === 'resources' || page==='plugin-models' ? (
+                  <Suspense fallback={null}><ResourceOverview key={page} plugins={page==='plugin-models'} /></Suspense>
+                ) : page === 'external-tools' ? (
+                  <ExtensionSettings external />
                 ) : page === 'plugins' ? (
                   <ExtensionSettings />
                 ) : page === 'updates' ? (
@@ -1341,6 +1377,7 @@ function App() {
                     'backup',
                     'notifications',
                     'approvals',
+                    'approval-history',
                     'channels',
                     'channel-connections',
                   ].includes(page) ? (
@@ -1471,7 +1508,7 @@ function Memories({ initialCategory }: any = {}) {
   const visible = items.filter((m) => m.core === (category === 'core'));
   return (
     <>
-      <Title title={t('伙伴资料')} />
+      <Title title={t('记忆与资料')} />
       {['core', 'other'].includes(category) && (
         <div className="row wrap toolbar">
           <Button
@@ -1667,77 +1704,24 @@ function Memories({ initialCategory }: any = {}) {
     </>
   );
 }
-function ExecutorsView() {
-  const {data,act}=useApp();
-  const workers=data.inference.adapters.filter((adapter:any)=>adapter.workerOnly);
-  return <>
-    <Title title={t('工作端')} />
-    <div className="card"><strong>Pi · {t('内置执行器')}</strong><p>{t('使用已有的对话模型，按任务权限调用工具。')}</p></div>
-    {workers.map((w:any)=>{
-      const profiles=data.profiles.filter((p:any)=>p.adapterId===w.id && p.eligibility?.worker);
-      return <details key={w.id} className="card advanced-settings">
-        <summary>{t(w.label)} · {t('可选配置')} {profiles.length}</summary>
-        {w.engine==='acp' && <p className="muted">{t('仅选择可信的 ACP 程序。模型 ID 可填 default。外部程序自行管理工具和登录，每次启动需审批。')}</p>}
-        <Suspense fallback={null}><BackendsView data={data} act={act} owner={w.owner} embedded /></Suspense>
-      </details>;
-    })}
-    <p className="muted">{t('更多工作端可在扩展中启用。')}</p>
-  </>;
-}
-function Backends() {
-  const { data, act } = useApp();
-  return (
-    <Suspense fallback={null}>
-      <BackendsView data={data} act={act} />
-    </Suspense>
-  );
-}
-function ExtensionSettings() {
-  const { data, act, openWorkbench } = useApp();
-  const [grantRole, setGrantRole] = useState('');
+function ExtensionSettings({external=false}:{external?:boolean}) {
+  const { data, act, setPage } = useApp();
   const selectedServer = () => {
     const target = sessionStorage.getItem('echo.plugin') ?? '';
     return target.startsWith('external-mcp:') ? target.slice('external-mcp:'.length) : undefined;
   };
   const [serverId, setServerId] = useState(selectedServer);
-  const [section, setSection] = useState<'plugins' | 'mcp'>(() => serverId ? 'mcp' : 'plugins');
   useEffect(() => {
-    const selectPlugin = () => {
-      const id = selectedServer();
-      setServerId(id);
-      setSection(id ? 'mcp' : 'plugins');
-    };
+    const selectPlugin = () => setServerId(selectedServer());
     window.addEventListener('echo:selection', selectPlugin);
     return () => window.removeEventListener('echo:selection', selectPlugin);
   }, []);
   return (
     <>
-      <Title title={t('扩展')} />
-      <div className="inference-tabs" role="tablist" aria-label={t('扩展')}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'plugins'}
-          className={section === 'plugins' ? 'active' : ''}
-          onClick={() => requestNavigation(() => setSection('plugins'))}
-        >
-          {t('组件与插件')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'mcp'}
-          className={section === 'mcp' ? 'active' : ''}
-          onClick={() => requestNavigation(() => setSection('mcp'))}
-        >
-          {t('外部 MCP')}
-        </button>
-      </div>
-      {!!data.characters.length && <div className="row wrap"><label className="field"><span>{t('伙伴授权')}</span>
-        <select aria-label={t('伙伴授权')} value={grantRole} onChange={e => setGrantRole(e.target.value)}>
-          <option value="">{t('选择伙伴')}</option>{data.characters.map((r: any) => <option key={r.id} value={r.id}>{data.personas.find((p: any) => p.id === r.id)?.name ?? r.id}</option>)}</select></label>
-        <Button secondary disabled={!grantRole} onClick={() => requestNavigation(() => openWorkbench('character-wizard', {roleId:grantRole,step:8}))}>{t('为伙伴授权')}</Button></div>}
-      {section === 'plugins' ? (
+      <div className="row wrap"><Button secondary onClick={()=>requestNavigation(()=>{
+        setPage('application-tools');
+      })}>{t('应用工具')}</Button></div>
+      {!external ? (
         <Plugins />
       ) : (
         <ExternalMcpView key={serverId} initialId={serverId} servers={data.externalMcpServers ?? []} act={act} />
@@ -2037,14 +2021,9 @@ function Plugins() {
                 {data.inference.adapters.some(
                   (adapter: any) => adapter.owner === selected && adapter.workerOnly,
                 ) && (
-                  <BackendsView key={selected} data={data} act={act} owner={selected} embedded />
+                  <Button secondary onClick={()=>{sessionStorage.setItem('echo.worker',selected);setPage('workers')}}>{t('前往工作端设置')}</Button>
                 )}
-                {data.inference.tasks.some(
-                  (task: any) => task.owner === selected && task.scope === 'shared',
-                ) && (
-                  <p className="muted">{t('模型在「模型服务」中统一登记，再在下方选择用途。')}</p>
-                )}
-                {selected === 'storage' && <StorageSettings act={act} />}
+                {selected==='storage'&&<Button secondary onClick={()=>setPage('storage')}>{t('数据与存储')}</Button>}
                 {selected === 'knowledge' && <DocumentProcessing data={data} act={act} />}
                 {selected === 'qq' && (
                   <FeaturePage page="channel-connections" data={data} act={act} />
@@ -2422,8 +2401,7 @@ function Diagnostics() {
   const { data, act } = useApp();
   const confirmAction = useConfirm();
   const [status, setStatus] = useState<any>(),
-    [runs, setRuns] = useState<any[]>([]),
-    [permissions, setPermissions] = useState<string[]>(data.mcpPermissions);
+    [runs, setRuns] = useState<any[]>([]);
   const load = async () => {
     setStatus(await rpc('system.status'));
     setRuns(await rpc('runs.list'));
@@ -2473,48 +2451,6 @@ function Diagnostics() {
             ))}
         </div>
       </div>
-      </details>
-      <details className="card"><summary>{t('MCP 对外能力')}</summary>
-        <p>{t('本机其他应用可通过 MCP 调用勾选的读取工具。由伙伴委派的子任务按任务单独授权。')}</p>
-        <div className="row wrap mcp-permission-options">
-          {[...new Set<string>([...(data.mcpAvailablePermissions ?? []), ...permissions])]
-            .filter((permission) => permission.endsWith('.read'))
-            .sort()
-            .map((permission) => (
-              <label className="inline-toggle" key={permission}>
-                <input
-                  type="checkbox"
-                  checked={permissions.includes(permission)}
-                  onChange={(e) =>
-                    setPermissions(
-                      e.target.checked
-                        ? [...permissions, permission]
-                        : permissions.filter((p) => p !== permission),
-                    )
-                  }
-                />
-                <span>{permission}</span>
-              </label>
-            ))}
-        </div>
-        <div className="panel-actions">
-          <Button
-            secondary
-            onClick={() =>
-              act(() =>
-                rpc('settings.save', {
-                  pluginId: 'mcp',
-                  value: {
-                    permissions: permissions.filter((permission) => permission.endsWith('.read')),
-                  },
-                }),
-              )
-            }
-          >
-            {' '}
-            {t('保存开放范围')}{' '}
-          </Button>
-        </div>
       </details>
       <div className="card">
         <h2>{t('最近运行')}</h2>

@@ -239,6 +239,8 @@
 }
 
 /* Create and edit share the same registered setting blocks. */
+.task-field-slot { display:contents; }
+.task-field-slot:target { outline:1px solid var(--accent); }
 .role-editor { max-width: 1160px; }
 .role-editor .role-editor-layout { display: grid; grid-template-columns: 166px minmax(0,1fr); gap: 28px; align-items: start; }
 .starter-setup { display: grid; gap: 14px; margin-block-end: 24px; }
@@ -253,7 +255,14 @@
 .role-editor-nav button { padding: 11px 14px; text-align: left; background: transparent; border: 0; border-radius: var(--radius-panel); color: var(--muted); font-size: var(--font-body); }
 .role-editor-nav button:hover { background: var(--sidebar); color: var(--text); }
 .role-editor-nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.role-editor-nav { max-height: calc(100dvh - 196px); overflow: auto; scrollbar-width: thin; }
+.role-editor-nav > * { flex: none; min-width: 0; }
 .role-editor-content { min-width: 0; }
+.wizard-sheet .editor-heading { font-size:var(--font-section); margin:0 0 4px; }
+@media (max-width:780px) {
+  .role-editor-nav { max-height:none; }
+  .role-editor-nav input { width:100%; }
+}
 .role-settings-block + .role-settings-block { padding-top: 26px; border-top: 1px solid var(--border); }
 .role-settings-block h2 { font-size: var(--font-section); margin: 0 0 20px; }
 .role-settings-block .model-choice { margin-top: 18px; }

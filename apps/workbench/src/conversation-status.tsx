@@ -70,7 +70,8 @@ export function ConversationStatus({ run, limit }: { run?: Run; limit?: number }
   const usage = run?.meta.usage as Record<string, number> | undefined;
   const legacyInput = typeof usage?.input === 'number'
     ? usage.input + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0) : usage?.prompt_tokens ?? usage?.input_tokens ?? 0;
-  const reported = metrics?.inputTokens ?? (legacyInput > 0 ? legacyInput : undefined);
+  limit=usage?.contextWindow??limit;
+  const reported = usage?.contextTokens??metrics?.inputTokens ?? (legacyInput > 0 ? legacyInput : undefined);
   const breakdown = metrics?.context;
   const estimated = breakdown ? breakdown.system + breakdown.tools + breakdown.messages : run?.meta.contextInputTokens;
   const used = reported ?? (typeof estimated === 'number' ? estimated : undefined);

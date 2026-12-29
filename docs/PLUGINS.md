@@ -47,7 +47,7 @@ Late results from an unloaded generation cannot commit. Cleanup failures do not 
 
 ## Operations and extension points
 
-`context.registry.register()` declares owner-namespaced name, permission, input/output Zod schemas, MCP availability and handler. The scoped registry cannot spoof another owner or gain undeclared permissions. Every resource must register a disposer.
+`context.registry.register()` declares owner-namespaced name, permission, input/output Zod schemas, `agentTool` availability and handler. The scoped registry cannot spoof another owner or gain undeclared permissions. Every resource must register a disposer.
 
 Any plugin can define `plugin.topic@version`; the host does not have a fixed list of domains. Definitions declare input/output schemas, provider and consumer permissions, and one/many cardinality. Providers register their own namespaced IDs and handlers. They can arrive before the definition and wait as pending. Same-version schema or permission changes are rejected within a process; publish a new version for changed contracts.
 
@@ -122,13 +122,17 @@ Manifest settings (`text`, `textarea`, `boolean`, `number`, `select`, `path`) re
 
 The bundled contract audit checks every declared setting/enum, static UI RPC method and object input key, view ownership, declared operation permissions, and repeat enable/disable cleanup across all packages. It complements in-flight cancellation tests and browser workflows; it is not proof of every dynamic response shape. Generic CRUD handlers still include permissive output schemas, while cross-plugin extension points, imported avatar material records and external extension JSON schemas validate their domain output. Do not describe those generic CRUD outputs as fully statically typed.
 
-MCP is an authenticated loopback `/mcp` facade over the same operations. The frontend controls exported permissions; defaults are read only. Tools use their ordinary names with dots converted to underscores, without a PW prefix. A plugin does not need its own HTTP/MCP service. Same-process work uses typed async function calls, not internal HTTP ports.
+Outside programs can invoke explicitly published CLI commands; Echo does not expose an HTTP MCP endpoint. The external MCP client is independent.
 
-Under **Extensions → External MCP**, add a Streamable HTTP URL or a trusted local stdio command. Save the connection, discover its tools, then grant individual tools under **Companion features > Plugin tool access**. HTTP bearer tokens and stdio environment variables are kept in Echo's credential store. Third-party tools use the companion's change-capable tool mode because their behavior is defined by the external server. The public loopback MCP endpoint does not re-export these tools.
+A provider of `core.cli.commands@1` can mark a command `externalRead: true`. Its operation must be owned by that plugin, registered with the same read permission and not restricted to companions. The app owner grants each such command explicitly. Omitting the flag keeps the command local to the user. Declaring an operation does not grant desktop access.
+
+A task that requires app tools can select a worker declaring `sessionTools`. Its active work authority specifies the allowed operation names as well as its permissions. A private stdio adapter supplies those tools to that ACP session only, using the same typed registry and live principal as embedded execution. The adapter has no HTTP MCP endpoint or permanent key.
+
+Under **Extensions → External MCP**, add a Streamable HTTP URL or a trusted local stdio command. Save the connection, discover its tools, then choose the available tools under **Settings → Advanced → Application tools**. HTTP bearer tokens and stdio environment variables are kept in Echo's credential store. Third-party tools use the companion's change-capable tool mode because their behavior is defined by the external server. These tools are not exported over HTTP.
 
 The included **DeepSeek Web Search** template starts without a key. Enter your own DeepSeek API key to make its Search and Fetch tools available to authorized companions. Search returns links and excerpts. Fetch reads a selected public page. Discovery verifies the local tool catalog without making a billed request or validating the key with DeepSeek.
 
-Approving an action requires the frontend caller and a frozen, current request. Exposing a proposal tool to MCP does not expose the approval decision. Avatar, QQ or another notification channel does not become an approval authority merely by displaying a message.
+Approving an action requires the frontend caller and a frozen, current request. Exposing a proposal tool to a model does not expose the approval decision. Avatar, QQ or another notification channel does not become an approval authority merely by displaying a message.
 
 Review also defines `review.targets@1` (describe an optional non-core target, then apply stable proposals after full reading) and `review.reports@1` (idempotent program notices). Current Concerns contributes `reflections.state`; it never edits Review itself or gains access to core memories. Targets can also contribute `review.action-schemas@1` under the same provider ID. Each operation declares JSON Schema for its recipient, version and attributes. Review includes that contract alongside companion preferences and validates proposals before staging. Providers recheck versions and authority when applying changes. Target selection is explicit. Frozen jobs keep their original context and target descriptions; an unavailable selected target leaves application pending instead of silently discarding proposals.
 
@@ -174,3 +178,9 @@ harness persistence limits.
 
 See [Workbench appearance](DESIGN-SYSTEM.md) for semantic tokens, shared controls,
 font scaling, and live theme synchronization for isolated extension pages.
+
+## Overview cards
+
+Plugins can contribute to core.ui.overview@1 with ui.contribute. Return at most eight rows containing title and optional time. The provider label and first view are exposed via the optional frontend.overview API. The companion home screen shows active work and the next scheduled task, not a feed of plugin cards. Providers are time-bounded. No model call is needed.
+
+Scheduled handlers that allow the *next distinct slot* to run after a process interruption can register the same handler ID at scheduler.independent-slots@1 with scheduler.contribute. This opt-in marker never authorizes replay, and does not turn an unknown receipt into a success. Omit it for actions with uncertain external effects.

@@ -1,3 +1,4 @@
+import { DEFAULT_RETRY_POLICY } from '@earendil-works/pi-durable';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -12,7 +13,7 @@ test('Responses uses real reasoning data from either stream or terminal output f
   let toolExecutions = 0;
   app.registry.register({
     owner: 'core', name: 'fixture.replay', description: 'Read a synthetic value',
-    permission: 'fixture.read', input: z.object({}), output: z.unknown(), mcp: true,
+    permission: 'fixture.read', input: z.object({}), output: z.unknown(), agentTool: true,
     run: () => { toolExecutions++; return { value: 'ECHO_OK' }; },
   });
   const transcript: any[] = [];
@@ -119,7 +120,7 @@ test('Responses retries the failing step after compaction while retaining execut
   const app = await setup(t, []);
   let tools = 0, summaries = 0;
   app.registry.register({ owner: 'core', name: 'fixture.read', description: 'Synthetic read',
-    permission: 'fixture.read', mcp: true, input: z.object({ part: z.number() }), output: z.unknown(),
+    permission: 'fixture.read', agentTool: true, input: z.object({ part: z.number() }), output: z.unknown(),
     run: ({ part }) => { tools++; return part === 1 ? 'a'.repeat(32000) : part === 2 ? 'b'.repeat(156000) : { staged: true }; } });
   const requests: any[] = [], items: any[] = [];
   const server = createServer(async (req, res) => {
@@ -154,9 +155,9 @@ test('Responses retries the failing step after compaction while retaining execut
     onItem: item => items.push(item), signal: AbortSignal.timeout(50000) }), /upstream_error: Upstream request failed/);
   assert.equal(tools, 3);
   assert.equal(summaries, 1);
-  assert.equal(requests.length, 9);
+  assert.equal(requests.length, 4 + DEFAULT_RETRY_POLICY.maxRetries);
   assert.deepEqual(requests.at(-1).input, requests.at(-3).input);
-  assert.equal(items.filter(item => item.id.startsWith('model-retry-')).length, 5);
+  assert.equal(items.filter(item => item.id.startsWith('model-retry-')).length, DEFAULT_RETRY_POLICY.maxRetries);
   assert(items.some(item => item.id === 'context-compaction' && item.state === 'completed'));
   const diagnostic = JSON.parse(items.find(item => item.id === 'provider-request-failure').detail);
   assert.equal(diagnostic.protocol, 'openai-responses');
@@ -181,7 +182,7 @@ test('Responses retries the failing step after compaction while retaining execut
   }
 });
 
-test('persistent HTTP gateway failure stops after five retries and records sanitized diagnostics', { timeout: 60000 }, async t => {
+test('persistent HTTP gateway failure stops at the runtime retry budget and records sanitized diagnostics', { timeout: 60000 }, async t => {
   const app = await setup(t, []);
   let requests = 0;
   const items: any[] = [];
@@ -198,7 +199,7 @@ test('persistent HTTP gateway failure stops after five retries and records sanit
     protocol: 'openai-responses', model: 'fixture', endpoint: `http://127.0.0.1:${(server.address() as any).port}` }),
     messages: [{ role: 'user', text: 'Private synthetic message' }], toolPolicy: 'none',
     requestId: 'gateway-fixture', onItem: item => items.push(item), signal: AbortSignal.timeout(50000) }), /504/);
-  assert.equal(requests, 6);
+  assert.equal(requests, 1 + DEFAULT_RETRY_POLICY.maxRetries);
   const diagnostic = JSON.parse(items.find(item => item.id === 'provider-request-failure').detail);
   assert.equal(diagnostic.httpStatus, 504);
   assert.equal(diagnostic.responseHeaders['x-request-id'], 'gateway-fixture');

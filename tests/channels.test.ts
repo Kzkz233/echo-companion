@@ -314,7 +314,15 @@ test('official QQ gateway handles a synthetic C2C message and confirmed segments
     internal,
   );
   const destination = 'channels.binding.' + binding.id;
+  const beforeName=await app.deliveries.plan(c.id,'review',[destination]);
+  assert.equal(beforeName.targets[0].label,'QQ 私聊');
+  const renamed=await app.registry.call('channels.bind',{...binding,alias:'手机'},internal);
   const proactive = await app.deliveries.plan(c.id,'review',[destination]);
+  assert.equal(proactive.targets[0].label,'QQ · 手机');
+  assert.equal(proactive.targets[0].revision,beforeName.targets[0].revision);
+  assert.equal(renamed.peer,binding.peer);
+  assert.equal(renamed.id,binding.id);
+  assert.equal(renamed.recipientKey,binding.recipientKey);
   assert.equal(proactive.targets[0].ready,false);
   assert.match(proactive.targets[0].issue!, /仅允许回复/);
   const replyPlan = await app.deliveries.plan(c.id,'human',[destination],{replyTo:'fixture-incoming'});

@@ -81,7 +81,7 @@ try {
       'Concurrent requests created duplicate settings windows',
     );
     const settings = settingsPages()[0];
-    await settings.getByRole('heading', { name: '扩展', exact: true }).waitFor();
+    await settings.getByRole('tab', { name: '组件与插件', exact: true }).waitFor();
     assert.deepEqual((await invoke('plugin:window|get_all_windows')).sort(), ['main', 'settings']);
     await invoke('open_settings', { page: 'updates' });
     await settings.getByRole('heading', { name: '版本与更新', exact: true }).waitFor();
@@ -93,7 +93,7 @@ try {
   // Also cover the actual sidebar entry and storage failures before native IPC.
   await main.getByRole('button', { name: '设置', exact: true }).click();
   await wait(async () => settingsPages().length === 1, 'Sidebar failed to open settings');
-  await settingsPages()[0].getByRole('heading', { name: '扩展', exact: true }).waitFor();
+  await settingsPages()[0].getByRole('tab', { name: '组件与插件', exact: true }).waitFor();
   await invoke('plugin:window|close', { label: 'settings' });
   await wait(async () => settingsPages().length === 0, 'Sidebar settings failed to close');
   await main.evaluate(() => {

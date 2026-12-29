@@ -112,6 +112,9 @@ function providerStream(protocol: string, output: string, tool?: string, truncat
 for (const protocol of generationProtocol.options)
   test(
     protocol + ' goes through the saved connection, tool loop and generation test',
+    // The full matrix includes several DPAPI subprocesses and up to 15 HTTP requests.
+    // Bound each call separately and allow for slow Windows startup under parallel CI load.
+    { timeout: 60000 },
     async (t) => {
       const app = await setup(t, []);
       let toolRuns = 0,
@@ -124,7 +127,7 @@ for (const protocol of generationProtocol.options)
         owner: 'core',
         description: 'Synthetic read',
         permission: 'fixture.read',
-        mcp: true,
+        agentTool: true,
         input: z.object({}),
         output: z.object({ fixture: z.string() }),
         run: () => {

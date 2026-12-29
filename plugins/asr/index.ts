@@ -51,6 +51,7 @@ export class SpeechRecognition {
       manifest: defineManifest(manifest),
       config: { schema: asrConfig },
       activate: (ctx) => {
+        ctx.dispose(this.resources.trackFiles('asr.llama',p=>[[p.model],[String(p.options.projector??'')]]));
         registerMedia(ctx, this);
         const runtime = new LlamaAsr(this.root, this.resources);
         this.runtime = runtime;
@@ -122,7 +123,7 @@ export class SpeechRecognition {
           order: 30,
         }));
         contributeInferenceTask(ctx, {
-          id: asrTask,
+          id: asrTask, settingsSurface: 'knowledge.ingestion',
           label: '知识库音视频转录',
           operation: 'transcribe',
           scope: 'shared',

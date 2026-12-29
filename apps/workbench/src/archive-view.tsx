@@ -9,10 +9,12 @@ import {
   Icon,
   PathInput,
   requestNavigation,
-  useUnsavedChanges,
+  useUnsavedChanges,useConfirm,
   sameData,
 } from './ui.tsx';
 export function ArchiveView({ page, data, act }: any) {
+  const confirm=useConfirm();
+  const [receipt,showReceipt]=useState('');
   const assets = page === 'assets',
     [items, setItems] = useState<any[]>([]),
     [files, setFiles] = useState<any[]>([]),
@@ -229,6 +231,7 @@ export function ArchiveView({ page, data, act }: any) {
         </div>
       ) : (
         <div className="data-table-scroll">
+          {receipt&&<p role="status">{receipt}</p>}
           <table className="archive-table">
             <thead>
               <tr>
@@ -263,6 +266,13 @@ export function ArchiveView({ page, data, act }: any) {
                     <button className="text-button" onClick={() => void open(item)}>
                       {t('下载原件')}
                     </button>
+                    {item.kind==='source'&&data.plugins.some((p:any)=>p.id==='knowledge'&&p.enabled)&&
+                    data.vaults.some((v:any)=>v.id===item.vaultId&&!v.owner)&&
+                    <button className="text-button" onClick={async()=>{
+                      if(!await confirm({title:t('解析为知识页？'),description:<>{item.name}<p>{t('按现有入库流程解析，可能产生费用。已有正文会直接复用。')}</p></>}))return;
+                      const r=await act(()=>rpc('knowledge.parseOriginal',{vaultId:item.vaultId,fileId:item.id,hash:item.hash,requestId:crypto.randomUUID()}),'');
+                      if(r) showReceipt(item.name+' · '+t(r.reused?'已复用已有正文':'已提交入库，请查看附件状态'));
+                    }}>{t('解析为知识页')}</button>}
                   </td>
                 </tr>
               ))}

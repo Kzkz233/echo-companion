@@ -4,7 +4,7 @@ import { ApiBackend } from '../../packages/backends/api.ts';
 import { invariant, profileSchema } from '../../packages/contracts/index.ts';
 import { chatSetup, chatServicePresets } from '../../packages/contracts/chat-setup.ts';
 
-function service(input: z.infer<typeof chatSetup>) {
+export function service(input: z.infer<typeof chatSetup>) {
   const preset = input.provider === 'custom' ? { name: 'Custom API', endpoint: input.endpoint, protocol: input.protocol ?? 'openai-completions' } : chatServicePresets[input.provider];
   invariant(preset.endpoint, 'missing_endpoint', '请填写模型服务地址');
   const url = new URL(preset.endpoint);
@@ -14,13 +14,13 @@ function service(input: z.infer<typeof chatSetup>) {
 }
 export function registerChatSetup(app: Application) {
   const saving = new Set<string>();
-  app.registry.register({ name: 'models.setupCatalog', owner: 'core', description: '列出待连接服务的模型', mcp: false,
+  app.registry.register({ name: 'models.setupCatalog', owner: 'core', description: '列出待连接服务的模型', agentTool: false,
     permission: 'system.write', input: chatSetup, output: z.unknown(), run: async input => {
       const target = service(input);
       const api = new ApiBackend(async () => input.secret, app.modelNetwork.fetch);
       return api.listModels(profileSchema.parse({ id: 'preview', kind: 'api', ...target, timeoutMs: 20000 }));
     } });
-  app.registry.register({ name: 'models.setupChat', owner: 'core', description: '连接聊天模型', mcp: false,
+  app.registry.register({ name: 'models.setupChat', owner: 'core', description: '连接聊天模型', agentTool: false,
     permission: 'system.write', input: chatSetup.extend({ vision: z.boolean().default(false), requestId: z.string().uuid(), model: z.string().trim().min(1).max(300) }),
     output: z.object({ id: z.string() }), run: async input => {
       const target = service(input), catalog = app.router.inference;

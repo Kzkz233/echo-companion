@@ -10,6 +10,7 @@
     "scheduler.contribute"
   ],
   "settings": [
+    {"key":"packed","label":"打包为 ZIP，适合网盘同步","type":"boolean"},
     {
       "key": "directory",
       "label": "备份目录",

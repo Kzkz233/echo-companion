@@ -55,7 +55,7 @@ export function clockComponent(store: Store, clock: Clock): Plugin {
         permission: 'system.read',
         input: z.object({}),
         output: z.any(),
-        mcp: false,
+        agentTool: false,
         run: () => ({
           timezone: configuredTimezone(store),
           local: localTimestamp(new Date(), configuredTimezone(store)),
@@ -78,7 +78,7 @@ export function storageComponent(store: Store, plugins: PluginManager): Plugin {
         permission: 'system.read',
         input: z.object({}),
         output: z.any(),
-        mcp: false,
+        agentTool: false,
         run: async () => ({
           root,
           migration: await storageMigrationStatus(root),
@@ -94,7 +94,7 @@ export function storageComponent(store: Store, plugins: PluginManager): Plugin {
         permission: 'system.write',
         input: z.object({}),
         output: z.any(),
-        mcp: false,
+        agentTool: false,
         run: () => cancelStorageMigration(root),
       });
       registry.register({
@@ -104,7 +104,7 @@ export function storageComponent(store: Store, plugins: PluginManager): Plugin {
         permission: 'system.write',
         input: z.object({ destination: z.string().min(1) }),
         output: z.any(),
-        mcp: false,
+        agentTool: false,
         run: (v) => planStorageMigration(root, v.destination),
       });
       registry.register({
@@ -114,7 +114,7 @@ export function storageComponent(store: Store, plugins: PluginManager): Plugin {
         permission: 'system.write',
         input: z.object({ destination: z.string().min(1), confirmed: z.literal(true) }),
         output: z.any(),
-        mcp: false,
+        agentTool: false,
         run: (v) =>
           requestStorageMigration(
             root,

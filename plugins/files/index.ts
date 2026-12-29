@@ -233,7 +233,7 @@ export class Files {
     const rows: FileRecord[] = [];
     let total = 0;
     for (const vault of this.roots().filter((r) => !v.vaultId || r.id === v.vaultId)) {
-      if (reader?.kind === 'mcp' && privateLibraryOwners.has(vault.owner ?? '')) continue;
+      if (reader?.kind === 'agent' && privateLibraryOwners.has(vault.owner ?? '')) continue;
       const db = await this.database(vault.id),
         terms = [],
         args: any[] = [];
@@ -741,7 +741,7 @@ export class Files {
             const row = await this.record(v.id);
             invariant(row, 'file_missing', '文件不存在');
             invariant(
-              caller.kind !== 'mcp' ||
+              caller.kind !== 'agent' ||
                 !privateLibraryOwners.has(
                   this.roots().find((root) => root.id === row.vaultId)?.owner ?? '',
                 ),

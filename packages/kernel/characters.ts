@@ -73,6 +73,7 @@ export function defineCharacterFeatures(scope: ReturnType<Capabilities['forOwner
         .object({
           section: id,
           title: z.string(),
+          optionsLabel: z.string().min(1).max(80).optional(),
           order: z.number().optional(),
           editor: id.optional(),
         })
@@ -89,6 +90,12 @@ export function characterActivity(store: Store, personaId: string) {
 }
 export function characterActive(store: Store, personaId: string) {
   return characterActivity(store,personaId).enabled;
+}
+// For an installed automation the saved task is the opt-in. Presentation
+// settings (avatar, stickers, account bindings) keep their own on/off state.
+export function taskOwnerActive(store:Store, personaId:string) {
+  const role=store.document<{state?:string}>('characters',personaId);
+  return characterActive(store,personaId) && (!role?.state || role.state==='ready');
 }
 export function characterEnabled(store: Store, personaId: string, feature: string) {
   if (!characterActive(store,personaId)) return false;

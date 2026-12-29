@@ -11,10 +11,9 @@ available. Independent core conversations without a managed companion retain the
 configuration so the kernel can run without Persona.
 
 The inference interface exposes an optional session capability descriptor and structured
-execution updates. The workbench renders only supported controls. Codex and embedded Pi
-support active steering; DSH currently uses Echo's durable next-turn queue. DSH output is
-shown when the SDK publishes events, including settled assistant messages. No simulated
-per-token animation is used to disguise a nonstreaming protocol.
+execution updates. The workbench renders only supported controls. Pi supports active steering.
+ACP workers must advertise steering before Echo offers it. Otherwise, additional
+input goes into the durable next-turn queue. Progress comes from host notifications.
 
 Echo persists plans, public reasoning information, tool calls, command output, file changes,
 usage and native child-agent activity separately from conversation messages. Native deltas
@@ -35,36 +34,26 @@ for inference are stored separately from transcript metadata, scoped to the conv
 and included in app backups. Arbitrary PDFs/audio are not advertised as working composer
 attachments; the Knowledge/Document Processing plugins own richer document ingestion.
 
-## Host mapping
+## External workers
 
-- Codex App Server maps native item/plan/diff/usage events and `turn/steer`. Commands and
-  file approvals retain the owning thread/turn. Native item completion remains authoritative.
-- DSH SDK maps durable `session.event`, status and announced child sessions. Only descendants
-  announced under the owned root can issue bridged approvals. Child output never replaces
-  the root's final answer. SDK process teardown remains scoped to Echo's isolated home.
-- Pi Agent Core exposes its message/tool events and steer queue. Echo keeps the existing
-  native project read/search/edit/write tools. Explicit terminal opt-in lazily loads the official Pi Coding
-  Agent PowerShell/Bash tool, and every command requires a workbench approval. This adds an
-  execution tool, not a second owner for Echo's canonical chat history. The terminal runs
-  with local user permissions; a project directory is not an OS sandbox.
+Codex, DeepSeek Harness, Antigravity and custom workers share the ACP stdio execution path. The worker plugin checks local launch trust independently of tool permissions. See [External workers](BACKENDS.md#external-workers) for configuration and approval behavior.
 
-Ordinary APIs remain generation transports; main conversations use Pi's tool loop on
-top of those transports. Stateless auxiliary calls disable tools. Native capabilities and settings are not assumed identical
-across hosts. Echo does not replicate every proprietary desktop feature or native command.
+Echo negotiates capabilities at launch, prefers session/resume to avoid replay, and accepts session/load when necessary. No model call is made by a connection probe. Check an actual turn separately. Echo does not inject a public MCP endpoint; its local CLI is available for explicit requests. When a DSH SDK conversation receives a new request, Echo starts a fresh ACP session under the same Echo conversation. It can pass up to 32 prior text entries (24,000 characters) as quoted context. The host's private state, images and tool calls are not replayed. Unconfirmed work requires reconciliation.
+
+For files and commands, use the worker's native controls. ACP is a transport, not an operating-system sandbox. The built-in worker retains its own scoped tools and checks. Plugin authors register application operations once. CLI projections, companion lookups and UI pages are separate consumers.
 
 ## Subtask authorization and acceptance
 
-Delegation is a core companion capability. A companion grants additional execution models, directory
-read/write scope, application tools, approval policy, optional terminal access, maximum
-duration and concurrency. The main model is always available. The main agent chooses a
-subset of these grants for each new subtask, together with its goal, acceptance criteria
-and instructions. Manual delegation uses the same admission path. There is no reusable
-Worker profile to create first. Each task freezes its own execution snapshot; continuation
-revalidates it against the current companion grants. A companion sets main-conversation tools and
-delegable tools separately. Each child receives only its selected tools that are still
-delegable and available from active plugins. An empty selection grants no tools.
-Upgrading preserves effective grants for existing conversations and subtasks.
-Portable packages exclude local model bindings and directory grants.
+The main session supplies a goal, acceptance criteria and task context. The host
+checks the principal against the active run. A model never needs to transcribe an
+authorization token and cannot request unrestricted access or grant itself tools.
+
+Manage tools once in **Settings → Advanced → Application tools**. The default
+preserves existing local restrictions. A new companion inherits the application
+defaults. Explicit overrides apply to all companions. A running job cannot gain
+additional tools by changing settings. The execution service rechecks active plugins,
+workspace scope and approval requirements at use time. Portable packages exclude
+local model bindings and directory grants.
 
 Admission is serialized, while permitted executions can run concurrently. Requests are
 deduplicated before creating worker identities. Overlapping active writable project roots
@@ -114,8 +103,7 @@ there is no unbounded autonomous chat or extra LLM selecting every speaker.
 
 ## References and design choices
 
-- [Codex App Server](https://learn.chatgpt.com/docs/app-server) supplies structured execution
-  items, active steering and turn-scoped approvals.
+- [Codex App Server](https://learn.chatgpt.com/docs/app-server) handles account sign-in. Worker sessions use ACP.
 - [DeepSeek subagents](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/subagent.md)
   informed the separation of durable child identity, each activation, caller/parent delivery
   and ownership. [DeepSeek Team](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/team/README.md)

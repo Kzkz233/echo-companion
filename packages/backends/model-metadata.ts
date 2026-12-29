@@ -157,7 +157,8 @@ export function selectedReasoning(profile: Profile, override?: string) {
   if (support && !support.levels.includes(effort as any))
     throw new EchoError(
       'unsupported_reasoning',
-      `当前模型不支持思考强度 ${requested}；请刷新模型支持项并重新选择。`,
+      '当前模型不支持思考强度 ' + requested + '。' +
+        (support.levels.length ? '可选档位：' + support.levels.join('、') + '。' : '该模型不提供可选档位。'),
     );
   return { requested, effort: effort as Exclude<Reasoning, 'inherit'> };
 }

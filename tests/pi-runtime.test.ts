@@ -1,3 +1,4 @@
+import { DEFAULT_RETRY_POLICY } from '@earendil-works/pi-durable';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, link, rm } from 'node:fs/promises';
@@ -129,7 +130,7 @@ test('Pi separates file permissions from approved or explicitly granted Echo mut
       owner: 'core',
       description: 'Synthetic ' + access,
       permission: 'fixture.' + access,
-      mcp: true,
+      agentTool: true,
       input: z.object({ marker: z.literal('ok').optional(), uncertain: z.boolean().optional() }),
       output: z.object({ done: z.boolean() }),
       run: (input) => {
@@ -257,8 +258,8 @@ test('Pi retains transport causes and reports each bounded retry when a socket c
     }),
     (error: any) => !error.uncertain && /UND_ERR_SOCKET|ECONNRESET/.test(error.message),
   );
-  assert.equal(calls, 6);
-  assert.equal(new Set(retryItems).size, 5);
+  assert.equal(calls, 1 + DEFAULT_RETRY_POLICY.maxRetries);
+  assert.equal(new Set(retryItems).size, DEFAULT_RETRY_POLICY.maxRetries);
 });
 
 test('Pi compatible APIs use max_tokens without OpenAI storage parameters and allow an explicit wire override', async (t) => {
@@ -374,7 +375,7 @@ test('Pi rejects exhausted thinking budgets and empty completions without treati
   assert.equal(calls, 2);
 });
 
-test('Review uses Pi or an explicit Worker while observation keeps its plain API transport', async (t) => {
+test('Review needs app tools, while observation keeps its plain API transport', async (t) => {
   const app = await setup(t),
     pi = new FakeBackend();
   app.router.useConversationRuntime(app.api, pi);
@@ -396,16 +397,11 @@ test('Review uses Pi or an explicit Worker while observation keeps its plain API
     app,
     profileSchema.parse({ id: 'review-worker', name: 'Review Worker', kind: 'dsh' }),
   );
-  await app.router.infer(
-    inferenceTasks.review,
-    messages,
-    signal,
-    undefined,
-    'companion',
-    'review-worker',
+  await assert.rejects(
+    app.router.infer(inferenceTasks.review, messages, signal, undefined, 'companion', 'review-worker'),
+    {code:'route_capability'},
   );
-  assert.equal(worker.calls.length, 1);
-  assert.equal(worker.calls[0].principal, undefined);
+  assert.equal(worker.calls.length, 0, 'a worker without the Review tools must not receive material');
   await assert.rejects(
     app.router.infer(
       inferenceTasks.vision,

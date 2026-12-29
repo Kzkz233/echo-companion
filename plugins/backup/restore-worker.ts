@@ -1,3 +1,4 @@
+import { open } from 'node:fs/promises';
 import { workerData, parentPort } from 'node:worker_threads';
 import { mkdir, readdir, readFile, writeFile, realpath } from 'node:fs/promises';
 import { resolve, join, relative, isAbsolute, dirname } from 'node:path';
@@ -29,10 +30,73 @@ async function run() {
   const packages: PackageLocation[] = manifest.format === 'echo-backup-v2' ? manifest.packages : [];
   if (!Array.isArray(packages)) throw Error('无效的扩展包清单');
   const fileHashes = new Map<string, string>();
+  const packaged = manifest.packed === 'zip64';
+  const parts = new Map<string, { offset: number; bytes: number }>();
+  async function readPart(name: string, destination?: string) {
+    const part = parts.get(name)!;
+    if (!destination && part.bytes > 16 * 1024 * 1024) throw Error('备份清单过大');
+    const data: Buffer[] = [];
+    const handle = destination ? await open(destination, 'wx') : undefined;
+    try {
+      const hash = createHash('sha256');
+      if (part.bytes)
+        for await (const b of createReadStream(join(base, 'data.zip'), {
+          start: part.offset,
+          end: part.offset + part.bytes - 1,
+        })) {
+          hash.update(b);
+          if (handle) await handle.writeFile(b);
+          else data.push(b);
+        }
+      if (hash.digest('hex') !== fileHashes.get(name.toLowerCase())) throw Error('备份校验失败');
+    } finally {
+      await handle?.close();
+    }
+    return Buffer.concat(data).toString('utf8');
+  }
+  if (packaged) {
+    const file = await realpath(join(base, 'data.zip'));
+    if (!safe(relative(base, file))) throw Error('备份路径越界');
+    const handle = await open(file, 'r');
+    try {
+      const buf = Buffer.allocUnsafe(1024 * 1024);
+      const size = (await handle.stat()).size;
+      let end = 0,
+        cursor = 0,
+        read = 0;
+      for (const row of manifest.files) {
+        if (
+          !Number.isSafeInteger(row.offset) ||
+          !Number.isSafeInteger(row.bytes) ||
+          row.bytes < 0 ||
+          row.offset < end ||
+          row.offset + row.bytes > size
+        )
+          throw Error('无效的备份分段');
+        parts.set(row.path, row);
+        end = row.offset + row.bytes;
+        const hash = createHash('sha256');
+        for (let pos = row.offset; pos < end;) {
+          if (pos >= cursor + read) {
+            cursor = pos;
+            read = (await handle.read(buf, 0, buf.length, cursor)).bytesRead;
+            if (!read) throw Error('备份不完整');
+          }
+          const stop = Math.min(end, cursor + read);
+          hash.update(buf.subarray(pos - cursor, stop - cursor));
+          pos = stop;
+        }
+        if (hash.digest('hex') !== row.hash) throw Error('备份校验失败');
+      }
+    } finally {
+      await handle.close();
+    }
+  }
   for (const row of manifest.files) {
     packagePath(row.path);
     if (fileHashes.has(row.path.toLowerCase())) throw Error('备份包含重复路径');
     fileHashes.set(row.path.toLowerCase(), row.hash);
+    if (packaged) continue;
     const source = await realpath(resolve(base, row.path));
     if (!safe(relative(base, source))) throw Error('备份路径越界');
     const hash = createHash('sha256');
@@ -57,7 +121,9 @@ async function run() {
     const metadataFile = record.directory + '/echo-package.json';
     if (!fileHashes.has(metadataFile.toLowerCase())) throw Error('缺少扩展清单');
     const meta = packageMetadata.parse(
-      JSON.parse(await readFile(join(base, metadataFile), 'utf8')),
+      JSON.parse(
+        packaged ? await readPart(metadataFile) : await readFile(join(base, metadataFile), 'utf8'),
+      ),
     );
     packagePaths.add(metadataFile);
     if (!meta.files[packagePath(meta.entry)] || !meta.files['echo-plugin.json'])
@@ -97,11 +163,13 @@ async function run() {
       );
       if (!safe(relative(destination, path))) throw Error('恢复路径越界');
       await mkdir(dirname(path), { recursive: true });
-      await copyFile(
-        resolve(base, row.path),
-        path,
-        (await import('node:fs')).constants.COPYFILE_EXCL,
-      );
+      if (packaged) await readPart(row.path, path);
+      else
+        await copyFile(
+          resolve(base, row.path),
+          path,
+          (await import('node:fs')).constants.COPYFILE_EXCL,
+        );
     }
     for (const dir of manifest.assets?.directories ?? []) {
       if (!assetPath(dir)) throw Error('无效扩展资料目录');
@@ -198,7 +266,7 @@ async function run() {
           );
       }
       db.exec(
-        "DELETE FROM bindings WHERE json_extract(data,'$.profileId') IN (SELECT p.id FROM documents p JOIN documents c ON c.namespace='connections' AND c.id=json_extract(p.data,'$.connectionId') WHERE p.namespace='profiles' AND json_extract(c.data,'$.adapterId') IN ('core.dsh','core.codex','worker-dsh.provider','worker-codex.provider'))",
+        "DELETE FROM bindings WHERE json_extract(data,'$.profileId') IN (SELECT p.id FROM documents p JOIN documents c ON c.namespace='connections' AND c.id=json_extract(p.data,'$.connectionId') WHERE p.namespace='profiles' AND (json_extract(c.data,'$.adapterId') IN ('core.dsh','core.codex') OR json_extract(c.data,'$.adapterId') GLOB 'worker-*.provider'))",
       );
       const configured = db.prepare('SELECT value FROM kv WHERE key=?').get('plugins.intent') as
         { value: string } | undefined;

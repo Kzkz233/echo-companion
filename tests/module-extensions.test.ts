@@ -40,7 +40,7 @@ async function fixture(t: Parameters<typeof temporary>[0]) {
     `export function createPlugin(host) {
     const data = host.dependency('knowledge',1);
     return {manifest:${JSON.stringify(manifest)}, activate(ctx){
-      ctx.registry.register({name:'optional-demo.read',owner:'optional-demo',description:'fixture',permission:'optional-demo.read',mcp:false,
+      ctx.registry.register({name:'optional-demo.read',owner:'optional-demo',description:'fixture',permission:'optional-demo.read',agentTool:false,
         input:{parse:v=>v},output:{parse:v=>v},run:()=>({retained:host.store.get('optional-demo.config',{}),vaults:data.vaults().length})});
     }};
   }`,

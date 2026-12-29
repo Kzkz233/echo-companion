@@ -1,0 +1,47 @@
+.echo-home,
+.worker-hub {
+  max-width: 1180px;
+  margin: auto;
+}
+.models-space{max-width:1000px;margin:0 auto;min-width:0}
+.models-space .page-title{margin-bottom:16px}
+.plugin-model-links,.worker-directory-main,.worker-directory-detail{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.plugin-model-links{margin:16px 0 24px}
+.model-place{padding:0;margin:2px 10px 2px 0}
+.worker-directory{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:24px}
+.worker-directory-row{padding:18px 22px;overflow-wrap:anywhere}
+.worker-directory-row+.worker-directory-row{border-top:1px solid var(--line)}
+.worker-directory-main{justify-content:space-between}
+.worker-directory-main h2{font-size:16px;line-height:1.5;margin:0 0 3px}
+.worker-directory-detail{font-size:var(--font-caption);padding:10px 0 0}
+.worker-directory-row small,.worker-directory-detail span{color:var(--muted)}
+.worker-directory-detail strong{font-weight:500}
+.worker-launch-control{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-inline-start:auto}
+.worker-launch-control small[role=alert]{color:var(--danger)}
+@media(max-width:840px){.worker-launch-control{margin-inline-start:0;flex-basis:100%}}
+.model-dialog:has(.inference-list){width:min(1010px,calc(100vw - 36px))}
+.model-dialog .inference-workspace:has(.inference-list){display:grid;grid-template-columns:minmax(195px,30%) minmax(0,1fr);align-items:start}
+@media(max-width:790px){.model-dialog .inference-workspace:has(.inference-list){display:flex;flex-direction:column;align-items:stretch}.model-dialog .inference-list{max-height:30vh;overflow-y:auto}}
+.execution-proof{display:grid;gap:6px;margin:12px 0;padding:12px 16px;background:var(--surface-soft);border-radius:9px;overflow-wrap:anywhere}
+.execution-proof small{color:var(--muted)}
+.execution-proof code{font-size:.94em}
+.topbar .partner-configure{font-size:var(--font-caption);font-weight:500;padding:6px 9px;background:var(--surface-soft);color:var(--text);border:1px solid var(--line);border-radius:7px;white-space:nowrap}
+.partner-configure:hover{border-color:currentColor}
+.topbar-actions .header-status-slot{margin-inline:4px}
+.default-choice {
+  align-items: end;
+}
+.default-choice > .model-choice {
+  flex: 1 1 240px;
+}
+.knowledge-maintenance {
+  margin-block: 6px 14px;
+}
+.knowledge-maintenance summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.knowledge-maintenance input {
+  min-width: 0;
+  flex: 1 1 150px;
+}

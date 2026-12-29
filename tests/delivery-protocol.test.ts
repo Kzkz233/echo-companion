@@ -94,7 +94,7 @@ for (const protocol of generationProtocol.options) {
         { name: 'fixture_read', args: {} }]);
     });
     f.app.registry.register({ name: 'fixture.read', owner: 'core', description: 'Synthetic plugin read',
-      permission: 'fixture.read', mcp: true, input: z.object({}), output: z.string(),
+      permission: 'fixture.read', agentTool: true, input: z.object({}), output: z.string(),
       run: async () => { await new Promise(resolve => setTimeout(resolve, 10)); readCompleted = true; return 'Read completed'; } });
     const pi = new PiBackend(f.app.registry, async () => 'fixture-key', () => new Set(['fixture.read']));
     await pi.generate({ profile: f.profile, requestId: 'batched-finals', signal: AbortSignal.timeout(6000),
@@ -141,7 +141,7 @@ for (const protocol of generationProtocol.options) {
       return answer(protocol, 'fixture_read');
     });
     f.app.registry.register({ name: 'fixture.read', owner: 'core', description: 'Synthetic plugin read',
-      permission: 'fixture.read', mcp: true, input: z.object({}), output: z.string(),
+      permission: 'fixture.read', agentTool: true, input: z.object({}), output: z.string(),
       run: () => { if (++attempts === 1) throw new Error('Synthetic read failed'); return 'Read recovered'; } });
     const pi = new PiBackend(f.app.registry, async () => 'fixture-key', () => new Set(['fixture.read']));
     await pi.generate({ profile: f.profile, requestId: 'failed-mixed-work', signal: AbortSignal.timeout(6000),
@@ -200,7 +200,7 @@ for (const protocol of generationProtocol.options) {
         phase: 'final', messages: [step === 2 ? 'Synthetic detailed chat' : 'Synthetic short bubble'] });
     });
     f.app.registry.register({ name: 'fixture.read', owner: 'core', description: 'Synthetic read',
-      permission: 'fixture.read', mcp: true, input: z.object({}), output: z.string(), run: () => 'Synthetic read result' });
+      permission: 'fixture.read', agentTool: true, input: z.object({}), output: z.string(), run: () => 'Synthetic read result' });
     const pi = new PiBackend(f.app.registry, async () => 'fixture-key', () => new Set(['fixture.read']));
     await pi.generate({ profile: f.profile, requestId: 'multi-target', signal: AbortSignal.timeout(6000),
       messages: [{ role: 'system', text: 'Synthetic persona' },

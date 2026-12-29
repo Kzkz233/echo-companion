@@ -47,6 +47,7 @@ export function KnowledgeQuery({
         value={query}
         onChange={(e) => onChange(e.target.value)}
       />
+      {query&&<button type="button" className="icon-button" aria-label={t('清空搜索')} onClick={()=>onChange('')}><Icon name="close" size={15}/></button>}
       <button className="text-button" type="submit" disabled={!canSearch}>
         {t('检索')}
       </button>

@@ -6,6 +6,7 @@
   "dependencies": [],
   "permissions": [
     "agenda.read",
+    "ui.contribute",
     "agenda.write",
     "agenda.notify",
     "automation.contribute",

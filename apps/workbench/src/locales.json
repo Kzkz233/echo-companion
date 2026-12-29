@@ -1,5 +1,269 @@
 [
   [
+    "原模型不可用",
+    "Original model unavailable"
+  ],
+  [
+    "原模型不可用，请选择其他模型重新委派。",
+    "The original model is unavailable. Choose another model and delegate a new task."
+  ],
+  [
+    "可选工作端",
+    "Available worker"
+  ],
+  [
+    "另有 {n} 处",
+    "{n} more"
+  ],
+  [
+    "请先在伙伴的「模型与权限」中更换指定执行器。",
+    "First change the companion’s fixed worker under Models and permissions."
+  ],
+  [
+    "请先完成验收、结束持续任务或核对未完成的执行。",
+    "Review pending results, finish ongoing tasks, or reconcile unfinished runs first."
+  ],
+  [
+    "请先在对应位置更换模型。",
+    "Change the model there first."
+  ],
+  [
+    "正在使用：{where}。",
+    "In use by: {where}. "
+  ],
+  [
+    "同时从以下伙伴的可选工作端中移除：{names}。",
+    "This will also remove the option for: {names}."
+  ],
+  [
+    "保留服务连接、历史消息和任务结果。旧任务如需继续，请选择其他模型重新委派。",
+    "Connections, messages and task results will be kept. To continue an old task, delegate it again using another model."
+  ],
+  [
+    "本地权重文件",
+    "Local model weights"
+  ],
+  [
+    "子任务上下文",
+    "Worker context"
+  ],
+  [
+    "连接后请勾选允许此伙伴使用的模型。",
+    "After connecting, select the models this companion may use."
+  ],
+  [
+    "选择服务",
+    "Choose a service"
+  ],
+  [
+    "转录与检索模型",
+    "Transcription and search models"
+  ],
+  [
+    "修改共享模型？",
+    "Change this shared model?"
+  ],
+  [
+    "以下位置会同时受到影响",
+    "This change also affects"
+  ],
+  [
+    "本地 模型 凭据 资源 占用",
+    "Local model credentials resources usage"
+  ],
+  [
+    "未通过伙伴工具调用测试。",
+    "The model did not complete the tool call test."
+  ],
+  [
+    "测试通过",
+    "Test passed"
+  ],
+  [
+    "连接其他模型",
+    "Connect another model"
+  ],
+  [
+    "模型详情",
+    "Model details"
+  ],
+  [
+    "截图接收方",
+    "Screenshot destination"
+  ],
+  [
+    "所选模型当前不可用，请重新选择。",
+    "The selected model is unavailable. Choose another model."
+  ],
+  [
+    "测试只发送示例图，不采集屏幕，可能产生费用。",
+    "The test sends a sample image without capturing the screen. Charges may apply."
+  ],
+  [
+    "测试使用示例内容，可能产生模型费用。",
+    "Tests use sample content. Provider charges may apply."
+  ],
+  [
+    "测试模型",
+    "Test model"
+  ],
+  [
+    "放弃本次模型编辑？",
+    "Discard model changes?"
+  ],
+  [
+    "仅关闭此窗口，外层的编辑内容会保留。",
+    "Other edits will remain in your draft."
+  ],
+  [
+    "放弃修改",
+    "Discard changes"
+  ],
+  [
+    "资源总览",
+    "Resources"
+  ],
+  [
+    "模型选择",
+    "Model selection"
+  ],
+  [
+    "使用的模型",
+    "Models in use"
+  ],
+  [
+    "模型选择已保存",
+    "Model selection saved"
+  ],
+  [
+    "保存模型选择",
+    "Save model selection"
+  ],
+  [
+    "已有连接",
+    "Existing connections"
+  ],
+  [
+    "新连接",
+    "New connection"
+  ],
+  [
+    "复用已有连接和凭据",
+    "Use saved connection and credentials"
+  ],
+  [
+    "语音模型文件",
+    "Speech model file"
+  ],
+  [
+    "模型路径或 ID",
+    "Model path or ID"
+  ],
+  [
+    "将直接使用已有模型",
+    "Use the existing model"
+  ],
+  [
+    "支持图片输入",
+    "Enable image input"
+  ],
+  [
+    "思考格式",
+    "Reasoning format"
+  ],
+  [
+    "不发送",
+    "Omit parameter"
+  ],
+  [
+    "向量维度",
+    "Embedding dimensions"
+  ],
+  [
+    "下载本地聊天模型",
+    "Download a local chat model"
+  ],
+  [
+    "测试并使用",
+    "Test and use"
+  ],
+  [
+    "功能设置",
+    "Feature settings"
+  ],
+  [
+    "更新共享凭据",
+    "Update shared credentials"
+  ],
+  [
+    "此连接下的所有模型将使用新密钥。",
+    "All models on this connection will use the new key."
+  ],
+  [
+    "凭据由环境变量提供",
+    "Credentials from environment"
+  ],
+  [
+    "确认更新密钥",
+    "Confirm key change"
+  ],
+  [
+    "只移除未使用的配置，保留本地文件。",
+    "Remove the unused configuration and keep local files."
+  ],
+  [
+    "已删除",
+    "Deleted"
+  ],
+  [
+    "在伙伴、任务或插件中选择模型。这里可以核对用途、更新共享密钥和清理空闲资源。",
+    "Choose models in companion, task or plugin settings. Review usage, update shared keys and release idle resources here."
+  ],
+  [
+    "搜索模型、服务或使用位置",
+    "Search models, services or uses"
+  ],
+  [
+    "仅看未使用",
+    "Unused only"
+  ],
+  [
+    "已保存凭据",
+    "Credentials saved"
+  ],
+  [
+    "未保存凭据",
+    "No stored credentials"
+  ],
+  [
+    "更新密钥",
+    "Update key"
+  ],
+  [
+    "尚未使用此连接",
+    "No models on this connection"
+  ],
+  [
+    "引用状态未知",
+    "Usage unknown"
+  ],
+  [
+    "正在读取…",
+    "Loading…"
+  ],
+  [
+    "未使用",
+    "Unused"
+  ],
+  [
+    "查看全部",
+    "Show all"
+  ],
+  [
+    "没有匹配的资源。",
+    "No matching resources."
+  ],
+  [
     "主会话编排权限",
     "Orchestration access"
   ],
@@ -40,8 +304,64 @@
     "Available profiles"
   ],
   [
-    "仅选择可信的 ACP 程序。模型 ID 可填 default。外部程序自行管理工具和登录，每次启动需审批。",
-    "Choose a trusted ACP executable. Use default for its default model. It manages its own tools and sign-in. Each launch requires approval."
+    "Antigravity 工作端",
+    "Antigravity worker"
+  ],
+  [
+    "通过本机 Antigravity CLI 和已登录的账号执行任务。",
+    "Use the locally installed Antigravity CLI and its signed-in account for tasks."
+  ],
+  [
+    "允许自动启动此工作端？",
+    "Allow this worker to launch automatically?"
+  ],
+  [
+    "允许自动启动",
+    "Allow automatic launch"
+  ],
+  [
+    "改为每次询问",
+    "Ask every time"
+  ],
+  [
+    "启动时询问",
+    "Ask before launch"
+  ],
+  [
+    "已允许自动启动",
+    "Automatic launch allowed"
+  ],
+  [
+    "启动配置已改变",
+    "Launch settings changed"
+  ],
+  [
+    "启动配置改变后需重新确认。",
+    "Changes to launch settings require confirmation again."
+  ],
+  [
+    "本机上的委派和定时任务可直接启动此连接。文件、终端和工具操作仍按各自的权限处理。",
+    "Delegated and scheduled tasks on this device can start this connection. File, terminal and tool permissions still apply."
+  ],
+  [
+    "请检查工作端程序路径",
+    "Check the worker executable path"
+  ],
+  [
+    "启动外部工作端",
+    "Launch external worker"
+  ],
+  [
+    "使用已登录的 Antigravity CLI，启动时启用沙箱。未登录时请先运行 agy login。",
+    "Uses the signed-in Antigravity CLI with sandboxing enabled. If necessary, run agy login first."
+  ],
+  [
+    "启动命令",
+    "Launch command"
+  ],
+  [
+    "核对启动配置",
+    "Review launch settings"
   ],
   [
     "更多工作端可在扩展中启用。",
@@ -888,7 +1208,7 @@
     "QQ"
   ],
   [
-    "QQ App ID",
+    "QQ 应用编号",
     "QQ bot App ID"
   ],
   [
@@ -3084,11 +3404,11 @@
     "New empty data directory"
   ],
   [
-    "QQ App ID",
+    "QQ 应用编号",
     "QQ App ID"
   ],
   [
-    "QQ App Secret",
+    "QQ 应用密钥",
     "QQ App Secret"
   ],
   [
@@ -7696,14 +8016,6 @@
     "Use the task model"
   ],
   [
-    "Codex Worker",
-    "Codex Worker"
-  ],
-  [
-    "DeepSeek Harness Worker",
-    "DeepSeek Harness Worker"
-  ],
-  [
     "将项目任务委派给独立的 Codex 会话；主会话继续由 Pi 调度。",
     "Delegate project tasks to a dedicated Codex session while Pi manages the main conversation."
   ],
@@ -7740,11 +8052,11 @@
     "Source reader"
   ],
   [
-    "UI Automation document",
+    "界面自动化文档",
     "UI Automation document"
   ],
   [
-    "Application window",
+    "应用窗口",
     "Application window"
   ],
   [
@@ -11998,5 +12310,1709 @@
   [
     "编辑关注 ",
     "Edit concern "
+  ],
+  [
+    "跟随应用默认",
+    "Use application default"
+  ],
+  [
+    "扩展与工具",
+    "Extensions and tools"
+  ],
+  [
+    "返回常用设置",
+    "Back to basic settings"
+  ],
+  [
+    "工作端自行管理工具和本机权限。",
+    "This worker manages its own tools and local permissions."
+  ],
+  [
+    "未归类",
+    "Unfiled"
+  ],
+  [
+    "整理条目",
+    "Organize item"
+  ],
+  [
+    "首页",
+    "Home"
+  ],
+  [
+    "个人空间",
+    "Personal space"
+  ],
+  [
+    "模型与资源",
+    "Models and resources"
+  ],
+  [
+    "需要你处理",
+    "Needs your attention"
+  ],
+  [
+    "暂时没有待办",
+    "Nothing pending"
+  ],
+  [
+    "查看",
+    "View"
+  ],
+  [
+    "正在进行",
+    "In progress"
+  ],
+  [
+    "目前没有运行中的任务",
+    "No tasks running"
+  ],
+  [
+    "接下来的任务",
+    "Upcoming tasks"
+  ],
+  [
+    "最近活动",
+    "Recent activity"
+  ],
+  [
+    "内置执行器随应用提供。外部工作端使用各自的登录和运行环境。",
+    "The built-in worker is ready to use. External workers use their own account and environment."
+  ],
+  [
+    "其他工作端",
+    "Other workers"
+  ],
+  [
+    "默认对话模型",
+    "Default chat model"
+  ],
+  [
+    "新伙伴默认使用此模型。指定了其他模型的伙伴和任务不受影响。",
+    "New companions use this model by default. Explicit choices stay in place."
+  ],
+  [
+    "编辑服务",
+    "Edit service"
+  ],
+  [
+    "自定义工作端",
+    "Custom worker"
+  ],
+  [
+    "今天的安排",
+    "Today’s agenda"
+  ],
+  [
+    "打包为 ZIP，适合网盘同步",
+    "Pack into ZIP for cloud storage"
+  ],
+  [
+    "最近成功备份",
+    "Last successful backup"
+  ],
+  [
+    "Codex",
+    "Codex"
+  ],
+  [
+    "已归档快照",
+    "Archived snapshot"
+  ],
+  [
+    "高级工具范围",
+    "Advanced tool access"
+  ],
+  [
+    "工具在设置中统一管理。为伙伴添加任务后，即可使用相应功能。",
+    "Manage shared tools in Settings. Add a task to a companion to use that feature."
+  ],
+  [
+    "此更改会影响所有伙伴。已有任务的范围不会扩大。",
+    "This affects all companions. Existing tasks won’t gain additional access."
+  ],
+  [
+    "默认保留已有设置。新伙伴可查询个人资料和知识、安排任务。开启后所有伙伴可用，具体操作仍须符合工作目录和审批设置。",
+    "The default preserves existing choices. New companions can look up personal information and knowledge and organize tasks. Enabling a tool makes it available to all companions, subject to workspace and approval settings."
+  ],
+  [
+    "查找工具",
+    "Find a tool"
+  ],
+  [
+    "扩展设置",
+    "Extension settings"
+  ],
+  [
+    "开启",
+    "Turn on"
+  ],
+  [
+    "默认",
+    "Use defaults"
+  ],
+  [
+    "使用 DeepSeek 官方 Search 和 Fetch API。调用计入你的 DeepSeek 账户。请在「高级设置 → 应用工具」中开启。",
+    "Uses official DeepSeek Search and Fetch. Calls are billed to your account. Enable them in Advanced Settings → Application tools."
+  ],
+  [
+    "在「高级设置 → 应用工具」中选择工具。外部工具可能执行写入操作。",
+    "Choose tools in Advanced Settings → Application tools. External tools may modify data."
+  ],
+  [
+    "仅影响主会话的任务安排、查询和偏好管理。应用工具在高级设置中统一管理。",
+    "This changes planning, queries and preferences in the main session. Manage application tools in Advanced Settings."
+  ],
+  [
+    "Codex 工作端",
+    "Codex worker"
+  ],
+  [
+    "通过 ACP 连接 Codex，在独立会话中执行任务。",
+    "Connect to Codex via ACP to run tasks in a dedicated session."
+  ],
+  [
+    "DeepSeek 工作端",
+    "DeepSeek worker"
+  ],
+  [
+    "通过 ACP 连接 DeepSeek Harness（DSH），在独立会话中执行任务。",
+    "Connect to DeepSeek Harness (DSH) via ACP to run tasks in a dedicated session."
+  ],
+  [
+    "通过 ACP 连接本机已安装的其他可信工作端。",
+    "Connect to a trusted ACP program installed on this device."
+  ],
+  [
+    "DeepSeek Harness",
+    "DeepSeek Harness"
+  ],
+  [
+    "部分动态暂时不可用",
+    "Some activity is unavailable"
+  ],
+  [
+    "伙伴动态",
+    "Companion activity"
+  ],
+  [
+    "{name} 的任务",
+    "Tasks for {name}"
+  ],
+  [
+    "展开全部",
+    "Show all tasks"
+  ],
+  [
+    "工具 授权 权限 tools permissions",
+    "Tool access and permissions"
+  ],
+  [
+    "诊断 日志",
+    "Diagnostics logs"
+  ],
+  [
+    "处理记录",
+    "Decision history"
+  ],
+  [
+    "已过期",
+    "Expired"
+  ],
+  [
+    "暂无待处理事项",
+    "Nothing needs your attention"
+  ],
+  [
+    "{name} 正在等你确认",
+    "{name} needs your input"
+  ],
+  [
+    "查看详情",
+    "View details"
+  ],
+  [
+    "日历操作",
+    "Calendar controls"
+  ],
+  [
+    "返回列表",
+    "Back to the list"
+  ],
+  [
+    "任务归属",
+    "Task owner"
+  ],
+  [
+    "应用",
+    "Application"
+  ],
+  [
+    "管理自动化",
+    "Manage automations"
+  ],
+  [
+    "自动化管理",
+    "Automation manager"
+  ],
+  [
+    "回答问题",
+    "Answer questions"
+  ],
+  [
+    "查看并决定",
+    "Review and decide"
+  ],
+  [
+    "核对结果",
+    "Check outcome"
+  ],
+  [
+    "查看请求",
+    "View request"
+  ],
+  [
+    "请在卡片中操作，聊天回复不会提交决定。",
+    "Use this card to respond. Chat messages cannot submit your decision."
+  ],
+  [
+    "这次执行已停止，无需批准。仍需处理时，可以补充说明后用原设置继续，或请伙伴重新安排。",
+    "This attempt stopped. No approval is needed. To try again, add instructions and continue with the same settings, or ask your companion to make a new plan."
+  ],
+  [
+    "用原设置继续",
+    "Continue with the same settings"
+  ],
+  [
+    "等待回答",
+    "Awaiting your answer"
+  ],
+  [
+    "打开模型设置",
+    "Open model settings"
+  ],
+  [
+    "伙伴已安排返工",
+    "Companion requested a revision"
+  ],
+  [
+    "无法连接模型服务",
+    "Could not reach the model service"
+  ],
+  [
+    "检查网络或代理，恢复后再继续。",
+    "Check the network or proxy. Continue when the connection is back."
+  ],
+  [
+    "模型服务没有及时响应",
+    "The model service timed out"
+  ],
+  [
+    "先核对已完成的部分，再决定是否继续。",
+    "Check what has already been done before continuing."
+  ],
+  [
+    "服务暂时限制了请求频率",
+    "The service has rate-limited requests"
+  ],
+  [
+    "稍后再继续。",
+    "Continue later."
+  ],
+  [
+    "模型服务暂时不可用",
+    "The model service is temporarily unavailable"
+  ],
+  [
+    "等服务恢复后再继续。",
+    "Continue when the service is back."
+  ],
+  [
+    "模型服务额度不足",
+    "Insufficient model service credits"
+  ],
+  [
+    "检查服务额度，或改用已配置的其他模型。",
+    "Check your credits or choose another configured model."
+  ],
+  [
+    "模型服务拒绝了访问",
+    "Model service access denied"
+  ],
+  [
+    "检查模型连接的登录状态或密钥。",
+    "Check the sign-in or key for the model connection."
+  ],
+  [
+    "模型不支持当前的推理设置",
+    "Unsupported reasoning settings"
+  ],
+  [
+    "检查任务和模型设置，选择支持的档位。",
+    "Check the task and model settings and select a supported level."
+  ],
+  [
+    "任务所需的访问范围不可用",
+    "Required access is unavailable"
+  ],
+  [
+    "核对工作目录和已有权限。",
+    "Check the working directory and current permissions."
+  ],
+  [
+    "本次处理超出模型限制",
+    "This request exceeded a model limit"
+  ],
+  [
+    "缩小单次处理范围，或调整模型设置。",
+    "Reduce the scope or adjust the model settings."
+  ],
+  [
+    "任务还有未完成的步骤",
+    "Some steps remain unfinished"
+  ],
+  [
+    "先查看已保存的进度。",
+    "Review the saved progress first."
+  ],
+  [
+    "模型无法接续工具结果",
+    "The model could not continue from tool results"
+  ],
+  [
+    "检查模型接口设置，先核对已执行的操作。",
+    "Review completed actions and check the model protocol."
+  ],
+  [
+    "任务未能完成",
+    "Task did not finish"
+  ],
+  [
+    "查看运行记录，核对已完成的部分。",
+    "Check the run history to see what was completed."
+  ],
+  [
+    "汇报与回执",
+    "Reports and delivery"
+  ],
+  [
+    "和 {name} 聊天",
+    "Chat with {name}"
+  ],
+  [
+    "查看任务安排",
+    "View schedule"
+  ],
+  [
+    "任务安排",
+    "Scheduled & recurring"
+  ],
+  [
+    "管理应用任务",
+    "Manage app tasks"
+  ],
+  [
+    "目前没有进行中的任务",
+    "Nothing in progress"
+  ],
+  [
+    "还没有任务安排",
+    "No tasks scheduled"
+  ],
+  [
+    "基本资料",
+    "Profile"
+  ],
+  [
+    "可以在伙伴菜单的「记忆与资料」中查看和纠正记忆。",
+    "Review memories under Memory & notes in the companion menu."
+  ],
+  [
+    "显示与动画参数",
+    "Display and animation"
+  ],
+  [
+    "{name}选项",
+    "{name} options"
+  ],
+  [
+    "执行与扩展",
+    "Execution & extensions"
+  ],
+  [
+    "清空搜索",
+    "Clear search"
+  ],
+  [
+    "在左侧选择条目，或搜索正文。",
+    "Select an entry or search its contents."
+  ],
+  [
+    "邮箱",
+    "Mail"
+  ],
+  [
+    "返回邮件",
+    "Back to mail"
+  ],
+  [
+    "全部邮件",
+    "All mail"
+  ],
+  [
+    "邮件已同步",
+    "Mail synced"
+  ],
+  [
+    "只看未读",
+    "Unread only"
+  ],
+  [
+    "可以切换文件夹、清除筛选或同步邮件。",
+    "Try a different folder, clear the filters, or sync your mail."
+  ],
+  [
+    "加载更多",
+    "Load more"
+  ],
+  [
+    "加载更早的邮件",
+    "Load older mail"
+  ],
+  [
+    "写给发件人",
+    "Write to sender"
+  ],
+  [
+    "选择左侧邮件，查看正文和附件信息。",
+    "Select a message to view its contents and attachments."
+  ],
+  [
+    "核对并申请发送",
+    "Review before sending"
+  ],
+  [
+    "请到通知中心核对发送结果。",
+    "Check delivery in the notification center."
+  ],
+  [
+    "发出前，请在通知中心确认收件人和正文。",
+    "Confirm recipients and message in the notification center before sending."
+  ],
+  [
+    "返回聊天",
+    "Back to chat"
+  ],
+  [
+    "伙伴菜单",
+    "Companion menu"
+  ],
+  [
+    "完成选择",
+    "Done"
+  ],
+  [
+    "批量选择",
+    "Select multiple"
+  ],
+  [
+    "对话时参考近期关注",
+    "Refer to recent interests in chat"
+  ],
+  [
+    "最多参考条数",
+    "Maximum notes"
+  ],
+  [
+    "最多参考字符数",
+    "Maximum characters"
+  ],
+  [
+    "记忆召回与检索",
+    "Memory retrieval"
+  ],
+  [
+    "关注内容与长度",
+    "Notes and context limits"
+  ],
+  [
+    "触发时间",
+    "Schedule"
+  ],
+  [
+    "汇报方式",
+    "Reporting"
+  ],
+  [
+    "推理与上下文",
+    "Reasoning & context"
+  ],
+  [
+    "提示词",
+    "Instructions"
+  ],
+  [
+    "其他选项",
+    "Other options"
+  ],
+  [
+    "任务内容",
+    "Task details"
+  ],
+  [
+    "旧任务已选用，取消后不再提供。",
+    "Previously selected. Once removed, this destination will no longer be offered."
+  ],
+  [
+    "用独立会话分析观察结果",
+    "Analyze observations in a separate session"
+  ],
+  [
+    "分析模型",
+    "Analysis model"
+  ],
+  [
+    "分析思考强度",
+    "Analysis reasoning"
+  ],
+  [
+    "分析上下文",
+    "Analysis context"
+  ],
+  [
+    "采集与遮挡",
+    "Capture and occlusion"
+  ],
+  [
+    "画面采样",
+    "Frame sampling"
+  ],
+  [
+    "仅在阶段汇报时分析识图文字；原始画面只交给视觉模型。",
+    "Analyze text only at reporting time. Only the vision model receives frames."
+  ],
+  [
+    "查看配置",
+    "Review settings"
+  ],
+  [
+    "记忆检索模型",
+    "Memory search model"
+  ],
+  [
+    "显示全部选项",
+    "Show all options"
+  ],
+  [
+    "收起全部选项",
+    "Collapse all options"
+  ],
+  [
+    "查找任务选项",
+    "Find a task setting"
+  ],
+  [
+    "观察分析未完成",
+    "Observation analysis did not finish"
+  ],
+  [
+    "暂无匹配的选项",
+    "No matching options"
+  ],
+  [
+    "联系人备注",
+    "Contact label"
+  ],
+  [
+    "联系人标识",
+    "Contact ID"
+  ],
+  [
+    "选填，例如：我的手机",
+    "Optional, e.g. My phone"
+  ],
+  [
+    "QQ 群聊",
+    "QQ group"
+  ],
+  [
+    "QQ 私聊",
+    "QQ direct message"
+  ],
+  [
+    "已核对",
+    "Reconciled"
+  ],
+  [
+    "历史失败记录",
+    "Past failures"
+  ],
+  [
+    "绑定后，伙伴可以在对应的聊天里回复。主动消息的接收位置由各任务指定。",
+    "Once linked, the companion can reply in this chat. Each task determines where proactive updates go."
+  ],
+  [
+    "通道绑定已停用。",
+    "This connection is disabled."
+  ],
+  [
+    "通道插件当前不可用。",
+    "This messaging extension is unavailable."
+  ],
+  [
+    "每日备份",
+    "Daily backup"
+  ],
+  [
+    "每日完整备份",
+    "Daily full backup"
+  ],
+  [
+    "邮件同步",
+    "Mail sync"
+  ],
+  [
+    "Echo 完整备份",
+    "Echo full backup"
+  ],
+  [
+    "请选择已注册的外部消息渠道。",
+    "Choose a connected messaging service."
+  ],
+  [
+    "该联系人已有启用的绑定。",
+    "This external peer already has an active binding"
+  ],
+  [
+    "应用访问",
+    "App access"
+  ],
+  [
+    "添加应用",
+    "Add app"
+  ],
+  [
+    "版本信息",
+    "Version information"
+  ],
+  [
+    "撤销访问",
+    "Revoke access"
+  ],
+  [
+    "立即停用该应用的访问凭据。",
+    "Disable credentials for this app immediately."
+  ],
+  [
+    "确认授权",
+    "Confirm access"
+  ],
+  [
+    "工作端首次运行后会出现在这里，默认只能查询版本。终端操作由工作端的沙箱和审批控制。",
+    "Workers appear here after first use and can only check versions by default. Their sandboxes and approvals control terminal commands."
+  ],
+  [
+    "密钥只显示一次",
+    "This key is shown only once"
+  ],
+  [
+    "将密钥保存到该应用的 ECHO_CLI_KEY 环境变量。请勿放入命令行、聊天或公共配置。",
+    "Set ECHO_CLI_KEY for this app only. Keep the key out of command lines, chats and shared configuration."
+  ],
+  [
+    "应用密钥",
+    "App key"
+  ],
+  [
+    "已保存密钥",
+    "I saved the key"
+  ],
+  [
+    "应用名称",
+    "App name"
+  ],
+  [
+    "只勾选需要的功能。访问范围适用于本机对应类型的全部资料。",
+    "Choose only the features you need. Access covers all local data in each selected category."
+  ],
+  [
+    "可写",
+    "Write access"
+  ],
+  [
+    "保存授权",
+    "Save access"
+  ],
+  [
+    "生成密钥",
+    "Generate key"
+  ],
+  [
+    "暂无已连接的应用",
+    "No connected apps yet"
+  ],
+  [
+    "外部应用",
+    "External app"
+  ],
+  [
+    "已撤销",
+    "Revoked"
+  ],
+  [
+    "上次访问",
+    "Last access"
+  ],
+  [
+    "重新授权",
+    "Grant access again"
+  ],
+  [
+    "读取知识库",
+    "Read knowledge libraries"
+  ],
+  [
+    "读取文献",
+    "Read references"
+  ],
+  [
+    "读取伙伴记忆",
+    "Read companion memories"
+  ],
+  [
+    "读取日程",
+    "Read calendar"
+  ],
+  [
+    "新增和修改日程",
+    "Create and edit calendar events"
+  ],
+  [
+    "读取邮件",
+    "Read email"
+  ],
+  [
+    "起草邮件",
+    "Draft email"
+  ],
+  [
+    "读取任务与运行记录",
+    "Read tasks and activity"
+  ],
+  [
+    "支持原生沙箱的工作端可在只读目录运行命令，越权请求交给你确认。内置终端仍需可写目录和逐次确认。",
+    "Workers with native sandboxes can run read-only commands and request approval for additional access. The built-in shell needs a writable folder and approval for each command."
+  ],
+  [
+    "CLI 授权 密钥 应用访问",
+    "CLI authorization keys application access"
+  ],
+  [
+    "选择外部工作端后，整理材料会交给它处理。Echo 负责检查点、记忆校验和汇报。",
+    "The external worker receives review materials. Echo manages checkpoints, memory validation and reporting."
+  ],
+  [
+    "填入已安装的工作端",
+    "Use installed worker"
+  ],
+  [
+    "已执行",
+    "Executed"
+  ],
+  [
+    "执行凭据",
+    "Execution evidence"
+  ],
+  [
+    "Echo 已确认",
+    "Confirmed by Echo"
+  ],
+  [
+    "构建一致",
+    "Matching builds"
+  ],
+  [
+    "构建不一致",
+    "Build mismatch"
+  ],
+  [
+    "另有 {count} 次调用",
+    "{count} other calls"
+  ],
+  [
+    "工作端步骤",
+    "Worker steps"
+  ],
+  [
+    "未确认",
+    "Unconfirmed"
+  ],
+  [
+    "对话 伙伴 模型与资源 API",
+    "Chat companion resources API"
+  ],
+  [
+    "ASR BGE 观察 视觉 向量 嵌入 本地 资源",
+    "ASR BGE observation vision vectors embeddings local resources"
+  ],
+  [
+    "前往工作端设置",
+    "Open worker settings"
+  ],
+  [
+    "应用模型",
+    "App models"
+  ],
+  [
+    "插件模型",
+    "Plugin models"
+  ],
+  [
+    "接入工作端",
+    "Connect worker"
+  ],
+  [
+    "工作端已添加",
+    "Worker added"
+  ],
+  [
+    "外部工作端负责执行委派和自动化任务。主会话模型在「应用模型」中设置。",
+    "External workers run delegated and scheduled tasks. Set the main chat model in App models."
+  ],
+  [
+    "已配置 {n} 个模型",
+    "Configured models: {n}"
+  ],
+  [
+    "尚未配置模型",
+    "No models configured"
+  ],
+  [
+    "配置工作端",
+    "Configure worker"
+  ],
+  [
+    "工作端默认模型",
+    "Worker default"
+  ],
+  [
+    "更换模型",
+    "Change model"
+  ],
+  [
+    "工作端模型",
+    "Worker model"
+  ],
+  [
+    "读取工作端模型",
+    "Load worker models"
+  ],
+  [
+    "读取此模型的思考档位",
+    "Load reasoning levels for this model"
+  ],
+  [
+    "读取时会启动已配置的工作端，不发送对话。",
+    "Loading starts the configured worker without sending a prompt."
+  ],
+  [
+    "本机已安装",
+    "Installed on this device"
+  ],
+  [
+    "专用模型在这里查看，使用方式在对应插件中设置。",
+    "View dedicated models here and configure their use in each plugin."
+  ],
+  [
+    "查看共用的应用模型",
+    "View shared app models"
+  ],
+  [
+    "与插件共用",
+    "Shared with plugins"
+  ],
+  [
+    "Codex DeepSeek DSH ACP AGY Antigravity",
+    "Codex DeepSeek DSH ACP AGY Antigravity"
+  ],
+  [
+    "下载邮件附件",
+    "Download email attachments"
+  ],
+  [
+    "正在下载附件…",
+    "Downloading attachments…"
+  ],
+  [
+    "已保存 {count} 个文件",
+    "Saved {count} files"
+  ],
+  [
+    "已去重 {count} 个",
+    "Skipped {count} duplicates"
+  ],
+  [
+    "{count} 封没有匹配附件",
+    "{count} messages without matching attachments"
+  ],
+  [
+    "打包 PDF",
+    "Download PDFs as ZIP"
+  ],
+  [
+    "打包全部附件",
+    "Download all as ZIP"
+  ],
+  [
+    "附件不可用",
+    "Attachment unavailable"
+  ],
+  [
+    "正文过大，已单独加载附件清单。",
+    "The message body is too large. Attachments have been listed separately."
+  ],
+  [
+    "邮件服务器未提供分段信息，无法读取大邮件。",
+    "The mail server did not report parts for this large message."
+  ],
+  [
+    "文件过大，单个附件上限 32 MB，单次合计上限 64 MB。",
+    "The file is too large. Limit: 32 MB per attachment and 64 MB per batch."
+  ],
+  [
+    "所选邮件中没有 PDF 附件。",
+    "No PDF attachments in the selected messages."
+  ],
+  [
+    "所选邮件中没有附件。",
+    "No attachments in the selected messages."
+  ],
+  [
+    "邮件已移动或删除，请重新同步。",
+    "Message moved or deleted. Sync again."
+  ],
+  [
+    "该邮件中找不到指定附件。",
+    "Attachment no longer available for this message."
+  ],
+  [
+    "提醒已暂停，请启用伙伴及其日程提醒。",
+    "Reminders are paused. Enable the companion and their reminders."
+  ],
+  [
+    "未指定伙伴，仅在通知中心记录。",
+    "No companion selected. This will only appear in Notifications."
+  ],
+  [
+    "解析为知识页？",
+    "Create a knowledge page?"
+  ],
+  [
+    "按现有入库流程解析，可能产生费用。已有正文会直接复用。",
+    "Use the current import settings. Parsing may incur fees. Existing text will be reused."
+  ],
+  [
+    "已复用已有正文",
+    "Existing text reused"
+  ],
+  [
+    "已提交入库，请查看附件状态",
+    "Import submitted. Check the attachment status."
+  ],
+  [
+    "解析为知识页",
+    "Create knowledge page"
+  ],
+  [
+    "保存后将移除该任务。",
+    "Saving will remove this task."
+  ],
+  [
+    "任务不存在，请返回列表刷新。",
+    "Task not found. Refresh the task list."
+  ],
+  [
+    "确认移除",
+    "Remove task"
+  ],
+  [
+    "备份包含伙伴、会话和受管资料。换机时请重新配置凭据，外部文件需单独迁移。",
+    "Backups include companions, conversations, and managed content. Set up credentials and move external files separately on the new device."
+  ],
+  [
+    "重启后切换至",
+    "Switch on restart to"
+  ],
+  [
+    "下次启动使用此副本？",
+    "Use this copy next time?"
+  ],
+  [
+    "保留原目录。请核对服务凭据和工作端，避免两台设备重复执行任务。",
+    "The original folder will be kept. Check credentials and workers to prevent duplicate tasks on two devices."
+  ],
+  [
+    "下次启动使用恢复的副本",
+    "Use restored copy on next launch"
+  ],
+  [
+    "备份完成",
+    "Backup complete"
+  ],
+  [
+    "校验通过",
+    "Verification passed"
+  ],
+  [
+    "校验失败",
+    "Verification failed"
+  ],
+  [
+    "已恢复至新目录，当前数据未切换。",
+    "Restored to a new folder. The current data location has not changed."
+  ],
+  [
+    "仅代审内置工作端可核实的目录内文件修改。外部工作端启动和终端操作单独处理。",
+    "Delegated approval only covers verifiable file changes inside allowed folders by the built-in worker. External launches and commands are separate."
+  ],
+  [
+    "查看启动配置",
+    "View launch settings"
+  ],
+  [
+    "只归档文件，不创建可检索的正文。之后可在原件页选择解析。",
+    "Only the original will be saved. Create a searchable page later from Originals."
+  ],
+  [
+    "允许本次并在本机自动启动",
+    "Allow now and enable automatic launch here"
+  ],
+  [
+    "此连接需要你在场确认，定时任务无法自动启动。",
+    "This connection requires your confirmation. Scheduled tasks cannot start unattended."
+  ],
+  [
+    "处理本页待入库附件？",
+    "Import pending attachments on this page?"
+  ],
+  [
+    "按内容复用已有正文，其余按当前流程解析，可能产生费用。",
+    "Existing content will be reused. Parsing other files may incur fees."
+  ],
+  [
+    "查看附件",
+    "View attachments"
+  ],
+  [
+    "已复用",
+    "Reused"
+  ],
+  [
+    "已提交",
+    "Submitted"
+  ],
+  [
+    "处理本页",
+    "Process this page"
+  ],
+  [
+    "邮件标记没有变化",
+    "No message flags changed"
+  ],
+  [
+    "已有操作记录，请核对结果。",
+    "Check the existing action record."
+  ],
+  [
+    "确认发送邮件？",
+    "Send this email?"
+  ],
+  [
+    "移至废纸篓？",
+    "Move to trash?"
+  ],
+  [
+    "归档邮件？",
+    "Archive messages?"
+  ],
+  [
+    "移动邮件？",
+    "Move messages?"
+  ],
+  [
+    "未发送，仍可在待处理中核对。",
+    "Not sent. You can still review this in Pending."
+  ],
+  [
+    "邮件已发送",
+    "Email sent"
+  ],
+  [
+    "邮件已更新",
+    "Messages updated"
+  ],
+  [
+    "部分操作尚未确认，请到处理记录核对，避免重复执行。",
+    "Some actions have not been confirmed. Check the decision history before trying again."
+  ],
+  [
+    "撤销标记",
+    "Undo flag change"
+  ],
+  [
+    "同一账号最多选择 20 封",
+    "Select up to 20 messages from one account"
+  ],
+  [
+    "核对并发送",
+    "Review and send"
+  ],
+  [
+    "工作端自动启动",
+    "Automatic worker launch"
+  ],
+  [
+    "未连接的目标",
+    "Disconnected destination"
+  ],
+  [
+    "只记录，不主动提醒",
+    "Record only, no reminder"
+  ],
+  [
+    "补整理历史材料，不更新当前关切或补发汇报",
+    "Review historical material without updating current concerns or sending past reports"
+  ],
+  [
+    "重新加载示例伙伴",
+    "Reload example companions"
+  ],
+  [
+    "两位伙伴都会加入。选择先和谁聊天，任务和桌宠可稍后开启。",
+    "Both companions will be added. Choose who to chat with first. Tasks and desktop pets can be enabled later."
+  ],
+  [
+    "工作端已连接，未测试模型生成。",
+    "Worker connected. Generation has not been tested."
+  ],
+  [
+    "工作端不可用",
+    "Worker unavailable"
+  ],
+  [
+    "打开工作端设置",
+    "Open worker settings"
+  ],
+  [
+    "现在交给伙伴",
+    "Delegate now"
+  ],
+  [
+    "按时间或事件执行",
+    "Schedule or trigger"
+  ],
+  [
+    "应用维护任务",
+    "App maintenance tasks"
+  ],
+  [
+    "待恢复 {count} 批",
+    "{count} batches to resume"
+  ],
+  [
+    "服务未连接",
+    "Service disconnected"
+  ],
+  [
+    "主会话工具范围内",
+    "Within main conversation scope"
+  ],
+  [
+    "可用于受委派任务",
+    "Available for delegated tasks"
+  ],
+  [
+    "已授权，需符合任务条件",
+    "Granted, subject to task rules"
+  ],
+  [
+    "未授权",
+    "Not granted"
+  ],
+  [
+    "核对伙伴的工具范围",
+    "Check a companion’s tool access"
+  ],
+  [
+    "应用默认",
+    "Application defaults"
+  ],
+  [
+    "查看全部记录",
+    "Show all records"
+  ],
+  [
+    "仅手动启动",
+    "Manual launch only"
+  ],
+  [
+    "允许本机已安排的任务和委派自动启动此连接。文件、终端和发送权限不变。",
+    "Scheduled and delegated tasks on this computer may start this connection. File, terminal and delivery permissions stay unchanged."
+  ],
+  [
+    "接入并允许自动启动？",
+    "Connect and enable automatic launch?"
+  ],
+  [
+    "仅在手动确认后启动？",
+    "Require confirmation for manual launches?"
+  ],
+  [
+    "此连接的自动任务将无法独立运行。",
+    "Scheduled tasks using this connection cannot run unattended."
+  ],
+  [
+    "接入并自动启动",
+    "Connect and start automatically"
+  ],
+  [
+    "改为仅手动启动？",
+    "Switch to manual launch?"
+  ],
+  [
+    "尚未设置启动方式",
+    "Launch mode not set"
+  ],
+  [
+    "需先设置工作端，计划才能自动执行。",
+    "Set up this worker before the schedule can run automatically."
+  ],
+  [
+    "写好内容后保存，发送前可核对收件人和正文。",
+    "Save the draft to preview the recipients and content before sending."
+  ],
+  [
+    "修改后请先保存，再核对发送。",
+    "Save your changes before reviewing and sending."
+  ],
+  [
+    "发送前可在这里核对收件人和正文。",
+    "Review recipients and content here before sending."
+  ],
+  [
+    "历史补整理 · 不更新当前关切，不发送汇报",
+    "Historical recovery: no current concerns or notifications will be updated."
+  ],
+  [
+    "续跑方式",
+    "Recovery mode"
+  ],
+  [
+    "沿用任务的汇报设置",
+    "Use the task’s reporting preferences"
+  ],
+  [
+    "仅在完成时汇报",
+    "Report only on completion"
+  ],
+  [
+    "继续收尾",
+    "Finish remaining steps"
+  ],
+  [
+    "新任务默认可用",
+    "Available by default in new tasks"
+  ],
+  [
+    "启动一次并检查",
+    "Launch once and check"
+  ],
+  [
+    "想让伙伴做什么？也可以直接选择现成任务。",
+    "What should your companion do? You can also choose a task template."
+  ],
+  [
+    "安排时间",
+    "Schedule"
+  ],
+  [
+    "伙伴已指定其他工作端",
+    "The companion uses a different fixed worker"
+  ],
+  [
+    "未在此伙伴的工作端范围内",
+    "Not among this companion's allowed workers"
+  ],
+  [
+    "增大{setting}",
+    "Increase {setting}"
+  ],
+  [
+    "减小{setting}",
+    "Decrease {setting}"
+  ],
+  [
+    "恢复外观默认",
+    "Reset appearance"
+  ],
+  [
+    "文字与显示",
+    "Text and display"
+  ],
+  [
+    "还有 15 分钟就出发了，记得带上相机。",
+    "We leave in 15 minutes. Remember to bring your camera."
+  ],
+  [
+    "字体",
+    "Font"
+  ],
+  [
+    "系统默认",
+    "System default"
+  ],
+  [
+    "微软雅黑",
+    "Microsoft YaHei"
+  ],
+  [
+    "等线",
+    "DengXian"
+  ],
+  [
+    "宋体",
+    "SimSun"
+  ],
+  [
+    "整体缩放",
+    "Interface zoom"
+  ],
+  [
+    "语言",
+    "Language"
+  ],
+  [
+    "打开 Echo 时",
+    "When Echo opens"
+  ],
+  [
+    "上次离开的页面",
+    "Last page"
+  ],
+  [
+    "伙伴聊天",
+    "Companion chat"
+  ],
+  [
+    "关闭主窗口后留在系统托盘",
+    "Keep Echo in the tray when the main window closes"
+  ],
+  [
+    "保持后台运行，让提醒和计划任务继续执行。",
+    "Keep reminders and scheduled tasks running in the background."
+  ],
+  [
+    "快捷键",
+    "Shortcuts"
+  ],
+  [
+    "查找功能",
+    "Find a feature"
+  ],
+  [
+    "关闭当前面板",
+    "Close the current panel"
+  ],
+  [
+    "管理伙伴",
+    "Manage companions"
+  ],
+  [
+    "聊天与通知",
+    "Chat and notifications"
+  ],
+  [
+    "显示消息时间",
+    "Show message times"
+  ],
+  [
+    "本机提醒",
+    "Desktop alerts"
+  ],
+  [
+    "通知范围",
+    "Notify me"
+  ],
+  [
+    "不改变已安排任务的汇报位置。",
+    "This does not change where scheduled tasks report."
+  ],
+  [
+    "仅在应用中显示",
+    "In-app only"
+  ],
+  [
+    "需要我决定时",
+    "Decisions only"
+  ],
+  [
+    "新消息和待处理事项",
+    "New messages and decisions"
+  ],
+  [
+    "通知声音",
+    "Notification sound"
+  ],
+  [
+    "定时免打扰",
+    "Quiet hours"
+  ],
+  [
+    "静音期间仍可在应用中查看。",
+    "You can still check updates in the app during quiet hours."
+  ],
+  [
+    "联系人在伙伴偏好中管理。任务的汇报方式在每个任务中选择。",
+    "Manage contacts in companion preferences. Choose where to report in each task."
+  ],
+  [
+    "任务已启用",
+    "Task enabled"
+  ],
+  [
+    "已保存为暂停，不会自动执行",
+    "Saved as paused. No automatic runs."
+  ],
+  [
+    "暂停并保存",
+    "Pause and save"
+  ],
+  [
+    "保存为暂停",
+    "Save as paused"
+  ],
+  [
+    "保存更改",
+    "Save changes"
+  ],
+  [
+    "按计划启用",
+    "Enable schedule"
+  ],
+  [
+    "形象与动画素材",
+    "Appearance and animation assets"
+  ],
+  [
+    "Ctrl + Enter 发送",
+    "Ctrl + Enter to send"
+  ],
+  [
+    "查看全部待处理",
+    "View all requests"
+  ],
+  [
+    "聊一聊",
+    "Chat"
+  ],
+  [
+    "接下来",
+    "Up next"
+  ],
+  [
+    "暂无待办安排",
+    "Nothing coming up"
+  ],
+  [
+    "返回 Echo",
+    "Back to Echo"
+  ],
+  [
+    "模型与能力",
+    "Models and capabilities"
+  ],
+  [
+    "数据与存储",
+    "Data and storage"
+  ],
+  [
+    "管理备份",
+    "Manage backups"
+  ],
+  [
+    "设置备份插件",
+    "Set up backups"
+  ],
+  [
+    "存储位置",
+    "Storage location"
+  ],
+  [
+    "关于 Echo",
+    "About Echo"
+  ],
+  [
+    "提醒时间",
+    "Reminder time"
+  ],
+  [
+    "对话模型",
+    "Chat model"
+  ],
+  [
+    "仅用于这位伙伴的聊天。单独指定模型的任务保持原设置。",
+    "Applies only to this companion’s chat. Tasks with their own model keep it."
+  ],
+  [
+    "转为任务",
+    "Create task"
+  ],
+  [
+    "伙伴偏好",
+    "Companion preferences"
+  ],
+  [
+    "返回伙伴偏好",
+    "Back to companion preferences"
+  ],
+  [
+    "资料与回复风格",
+    "Profile and reply style"
+  ],
+  [
+    "外观与桌宠",
+    "Appearance and desktop pet"
+  ],
+  [
+    "查看执行过程",
+    "Execution history"
+  ],
+  [
+    "全部伙伴设置",
+    "All companion settings"
+  ],
+  [
+    "去核对",
+    "Review before sending"
+  ],
+  [
+    "启用邮件操作后即可核对发送。",
+    "Enable mail actions to review and send."
+  ],
+  [
+    "手动设置",
+    "Manual setup"
+  ],
+  [
+    "偏好",
+    "Preferences"
+  ],
+  [
+    "保存并解析后可以检索正文。只保存原件时，稍后仍可从原件库发起解析。",
+    "Save and parse to search the full text. If you save only the original, you can parse it later from the file library."
+  ],
+  [
+    "改模型",
+    "Change model"
+  ],
+  [
+    "时区与补跑",
+    "Time zone and missed runs"
+  ],
+  [
+    "已安排",
+    "Scheduled"
+  ],
+  [
+    "搜索设置",
+    "Search settings"
+  ],
+  [
+    "查找",
+    "Find"
+  ],
+  [
+    "待恢复",
+    "Needs recovery"
+  ],
+  [
+    "查看和纠正记忆",
+    "View and correct memories"
+  ],
+  [
+    "任务偏好",
+    "Task preferences"
+  ],
+  [
+    "请概括这篇知识页的要点：{title}（库：{vault}，条目：{id}）",
+    "Summarize this knowledge page: {title} (library: {vault}, entry: {id})"
+  ],
+  [
+    "请整理这封邮件的要点和待办：{subject}（邮件：{id}）",
+    "Summarize this email and list its action items: {subject} (message: {id})"
+  ],
+  [
+    "交给伙伴",
+    "Give to a companion"
+  ],
+  [
+    "仅运行这一次",
+    "Run just once"
+  ],
+  [
+    "任务可使用伙伴的对话模型，也可以交给外部工作端。",
+    "Tasks can use a companion’s chat model or run on an external worker."
+  ],
+  [
+    "搜索与目录",
+    "Search and folders"
+  ],
+  [
+    "提前 {minutes} 分钟",
+    "{minutes} min before"
+  ],
+  [
+    "准时提醒",
+    "At the start"
+  ],
+  [
+    "紧凑月历",
+    "Compact month"
+  ],
+  [
+    "展开日程",
+    "Show entries"
+  ],
+  [
+    "{count} 项安排",
+    "{count} planned"
+  ],
+  [
+    "这一天还没有安排",
+    "Nothing planned for this day"
+  ],
+  [
+    "提前提醒（分钟）",
+    "Remind me before (minutes)"
+  ],
+  [
+    "搜索与筛选",
+    "Search and filter"
+  ],
+  [
+    "获取附件清单",
+    "Fetch attachment list"
+  ],
+  [
+    "回复",
+    "Reply"
+  ],
+  [
+    "{count} 项待办",
+    "{count} pending"
+  ],
+  [
+    "连接邮箱获取附件",
+    "Connect to retrieve attachments"
   ]
 ]

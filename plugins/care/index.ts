@@ -1,4 +1,4 @@
-import { characterFeature, characterEnabled } from '../../packages/kernel/characters.ts';
+import { characterFeature, taskOwnerActive } from '../../packages/kernel/characters.ts';
 import packageManifest from './echo-plugin.json' with { type: 'json' };
 import { defineManifest } from '../../packages/kernel/registry.ts';
 import { z } from 'zod';
@@ -61,7 +61,7 @@ export class Care {
   }
   private schedule() {
     this.clock.cancel('care.check');
-    if (this.ctx && this.rules().some((rule) => rule.enabled && characterEnabled(this.store, this.store.conversation(rule.conversationId)?.personaId ?? '', 'care')))
+    if (this.ctx && this.rules().some((rule) => rule.enabled && taskOwnerActive(this.store, this.store.conversation(rule.conversationId)?.personaId ?? '')))
       this.clock.at('care.check', Date.now() + 60000, async () => {
         try {
           await this.tick();
@@ -149,7 +149,7 @@ export class Care {
     if (
       !ctx ||
       !conversation ||
-      !characterEnabled(this.store, conversation.personaId, 'care') ||
+      !taskOwnerActive(this.store, conversation.personaId) ||
       this.running.has(conversation.id)
     )
       return { skipped: 'busy' };
